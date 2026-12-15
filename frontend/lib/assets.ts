@@ -20,6 +20,11 @@ export function assetUrl(path: string): string {
   if (!path) return "";
   if (/^(https?:|data:|blob:)/i.test(path)) return path;
   const normalized = path.startsWith("/") ? path : `/${path}`;
+  // Idempotent: already-prefixed URLs (e.g. a resolved reference URL passed into
+  // StripRing on the verify screen) must not receive the basePath twice.
+  if (BASE_PATH && (normalized === BASE_PATH || normalized.startsWith(`${BASE_PATH}/`))) {
+    return normalized;
+  }
   return `${BASE_PATH}${normalized}`;
 }
 

@@ -1,0 +1,270 @@
+// Live smoke test for the deployed CueDose PWA (GitHub Pages, keyless browser engine).
+// Usage: node scripts/live-smoke.mjs [baseUrl]
+import { chromium } from "playwright";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FRONTEND = path.resolve(__dirname, "..");
+const ROOT = path.resolve(FRONTEND, "..");
+const BASE = (process.argv[2] || process.env.LIVE_URL || "https://1rishlatte.github.io/cuedose/").replace(/\/?$/, "/");
+const BASE_PATH = new URL(BASE).pathname.replace(/\/$/, "");
+const SHOTS = path.join(FRONTEND, "test-results", "live");
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const STRIPS = [
+  path.join(ROOT, "backend", "seed_assets", "strips", "telma_40.png"),
+  path.join(ROOT, "backend", "seed_assets", "strips", "dolo_650.png"),
+  path.join(ROOT, "backend", "seed_assets", "strips", "glycomet_gp1.png"),
+];
+
+const results = [];
+let page;
+function pass(name, detail = "") {
+  results.push({ name, status: "PASS", detail });
+  console.log(`PASS  ${name}${detail ? " — " + detail : ""}`);
+}
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function zeroText(label) {
+  await page.waitForFunction(() => document.body.innerText.trim() === "", null, { timeout: 6000 });
+  pass(`zero-text: ${label}`, 'document.body.innerText.trim() === ""');
+}
+async function shot(name) {
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+}
+
+const browser = await chromium.launch({
+  channel: "chromium",
+  headless: true,
+  args: ["--autoplay-policy=no-user-gesture-required"],
+});
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+  locale: "en-IN",
+  timezoneId: "Asia/Kolkata",
+});
+page = await context.newPage();
+const pageErrors = [];
+const consoleErrors = [];
+const failedRequests = [];
+const badResponses = [];
+const apiRequests = [];
+page.on("pageerror", (error) => pageErrors.push(error.message));
+page.on("response", (response) => {
+  if (response.status() >= 400) badResponses.push(`${response.status()} ${response.url()}`);
+});
+page.on("console", (message) => {
+  if (message.type() === "error") consoleErrors.push(message.text());
+});
+page.on("requestfailed", (request) => {
+  // Toggling voice replay off intentionally aborts the in-flight MP3 request.
+  if (request.failure()?.errorText === "net::ERR_ABORTED") return;
+  failedRequests.push(`${request.method()} ${request.url()}`);
+});
+page.on("request", (request) => {
+  if (request.url().includes("/api/") || request.url().startsWith("http://127.0.0.1:8000")) {
+    apiRequests.push(request.url());
+  }
+});
+
+try {
+  // ------------------------------------------------------------------ landing
+  const response = await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  assert(response && response.status() === 200, `Landing status was ${response ? response.status() : "none"}`);
+  await page.waitForSelector('[data-testid="quick-launch-button"]');
+  const h1 = (await page.locator("h1").first().innerText()).trim();
+  assert(h1.includes("Right medicine."), `Unexpected landing h1: ${h1}`);
+  pass("landing renders", h1.replace(/\s+/g, " ").slice(0, 60));
+  await shot("live-01-landing");
+
+  const layout = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    manifestHref: document.querySelector('link[rel="manifest"]')?.getAttribute("href") || "",
+    themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") || "",
+  }));
+  assert(layout.scrollWidth <= layout.innerWidth + 1, `Landing horizontal overflow: ${layout.scrollWidth} > ${layout.innerWidth}`);
+  pass("mobile layout has no horizontal overflow", `${layout.innerWidth}px viewport`);
+  assert(layout.manifestHref === `${BASE_PATH}/manifest.webmanifest`, `manifest href mismatch: ${layout.manifestHref}`);
+  assert(layout.themeColor === "#18181A", `theme-color mismatch: ${layout.themeColor}`);
+  pass("manifest link + theme color", layout.manifestHref);
+
+  // Manifest + icons + service worker on the live Pages path
+  const manifestRes = await context.request.get(new URL("manifest.webmanifest", BASE).href);
+  assert(manifestRes.ok(), `manifest fetch failed: ${manifestRes.status()}`);
+  const manifest = await manifestRes.json();
+  assert(manifest.short_name === "CueDose" && manifest.display === "standalone", "manifest fields invalid");
+  for (const icon of manifest.icons) {
+    const iconUrl = new URL(icon.src, new URL("manifest.webmanifest", BASE)).href;
+    const iconRes = await context.request.get(iconUrl);
+    assert(iconRes.ok() && (iconRes.headers()["content-type"] || "").includes("image/png"), `icon missing: ${iconUrl}`);
+  }
+  pass("manifest + 3 PWA icons served", manifest.icons.map((i) => i.sizes).join(", "));
+  const swReady = await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) return false;
+    return await Promise.race([
+      navigator.serviceWorker.ready.then((registration) => Boolean(registration.active)),
+      new Promise((resolve) => setTimeout(() => resolve(false), 9000)),
+    ]);
+  });
+  assert(swReady === true, "service worker did not become active");
+  pass("service worker active on Pages path", `${BASE_PATH}/sw.js`);
+
+  // Text Mode hamburger -> zero-text menu stays icon-only
+  await page.locator('[data-testid="app-menu-button"]').click();
+  await page.waitForSelector('[data-testid="app-menu-sheet"][data-variant="text"]');
+  assert(await page.locator('[data-testid="mode-switch-button"]').isVisible(), "mode switch missing in text menu");
+  assert(await page.locator('[data-testid="install-app-button"]').isVisible(), "install button missing in text menu");
+  pass("text menu exposes mode switch + install");
+  await shot("live-02-text-menu");
+  await page.locator('[data-testid="close-menu-button"]').click();
+
+  // ------------------------------------------------------------- quick launch
+  await page.locator('[data-testid="quick-launch-button"]').click();
+  await page.waitForURL(/\/cuedose\/patient\/?$/, { timeout: 12000 });
+  await page.waitForSelector('[data-testid="dose-card"]');
+  await zeroText("patient after Quick Launch");
+  await shot("live-03-patient-default");
+
+  await page.locator('[data-testid="slot-button-morning"]').click();
+  await page.waitForSelector('[data-testid="dose-card"][data-med-id="med-telma-40"]');
+  await zeroText("patient morning (Telma 40, 1 droplet)");
+  await shot("live-04-patient-morning");
+
+  await page.locator('[data-testid="slot-button-noon"]').click();
+  await page.waitForSelector('[data-testid="dose-card"][data-med-id="med-dolo-650"]');
+  await zeroText("patient noon (Dolo 650)");
+
+  await page.locator('[data-testid="slot-button-night"]').click();
+  await page.waitForSelector('[data-testid="dose-card"][data-med-id="med-glycomet-gp1"]');
+  assert((await page.locator('[data-testid="dose-card"]').getAttribute("data-count")) === "0.5", "night dose is not 0.5");
+  assert((await page.locator('[data-testid="droplet-half"]').count()) === 1, "half droplet not rendered");
+  await zeroText("patient night (Glycomet GP 1, half droplet)");
+  await shot("live-05-patient-night");
+
+  await page.locator('[data-testid="voice-replay-button"]').click();
+  await zeroText("patient voice replay");
+  await page.locator('[data-testid="voice-replay-button"]').click();
+
+  // Zero-text hamburger menu
+  await page.locator('[data-testid="app-menu-button"]').click();
+  await page.waitForSelector('[data-testid="app-menu-sheet"][data-variant="zero"]');
+  await zeroText("zero-text menu open");
+  const zeroSheetText = await page.locator('[data-testid="app-menu-sheet"]').evaluate((el) => el.innerText.trim());
+  assert(zeroSheetText === "", "zero-text menu contains text nodes");
+  await shot("live-06-zero-menu");
+  await page.locator('[data-testid="close-menu-button"]').click();
+
+  // ------------------------------------------------------------- verify flow
+  await page.locator('[data-testid="open-camera-button"]').click();
+  await page.waitForURL(/\/cuedose\/patient\/verify\/\?med=med-glycomet-gp1&slot=night/);
+  await page.waitForSelector('[data-testid="verify-screen"][data-phase="ready"]', { timeout: 12000 });
+  await zeroText("verify ready");
+  await shot("live-07-verify-ready");
+
+  await page.locator('[data-testid="simulate-mismatch-button"]').click();
+  await page.waitForSelector('[data-testid="mismatch-overlay"]');
+  await zeroText("mismatch overlay + enlarged reference");
+  await page.waitForTimeout(1100);
+  await shot("live-08-mismatch");
+  await page.locator('[data-testid="mismatch-overlay"]').click();
+  await page.waitForSelector('[data-testid="verify-screen"][data-phase="ready"]');
+
+  await page.locator('[data-testid="viewfinder"]').click();
+  await page.waitForSelector('[data-testid="match-overlay"]', { timeout: 12000 });
+  await zeroText("match overlay + falling droplets");
+  await page.waitForTimeout(1100);
+  await shot("live-09-match");
+  await page.waitForURL(/\/cuedose\/patient\/\?slot=night$/, { timeout: 9000 });
+  await page.waitForSelector('[data-testid="dose-card"]');
+  await zeroText("patient after match returns to night slot");
+  assert((await page.locator('[data-testid="dose-card"]').getAttribute("data-med-id")) === "med-glycomet-gp1", "returned to wrong medicine");
+
+  // ---------------------------------------------------------- full setup flow
+  await page.goto(new URL("setup/", BASE).href, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-testid="use-sample-rx-button"]');
+  await shot("live-10-setup-scan");
+  await page.locator('[data-testid="use-sample-rx-button"]').click();
+  await page.waitForSelector('[data-testid="rx-review"]');
+  const reviewText = await page.locator('[data-testid="rx-review"]').innerText();
+  assert(reviewText.includes("Prescription decoded"), "review card missing");
+  assert(reviewText.includes("Sample Rx fixture") && reviewText.includes("Rules fallback"), "keyless pipeline badges missing");
+  assert(reviewText.includes("½ tablet · With food"), "0-0-1/2 shorthand not decoded to half tablet with food");
+  pass("static setup parses sample Rx via keyless rules", "Telma OD AC · Dolo 0-1-0 PC · Glycomet 0-0-1/2 WF");
+  await shot("live-11-setup-review");
+
+  await page.locator('[data-testid="rx-continue-button"]').click();
+  await page.waitForSelector('[data-testid="strips-step"]');
+  for (let index = 0; index < 3; index += 1) {
+    await page.locator(`[data-testid="strip-file-input-${index}"]`).setInputFiles(STRIPS[index]);
+    await page.locator(`[data-testid="bind-strip-button-${index}"]`).click();
+    await page.waitForSelector(`[data-testid="strip-bound-${index}"]`, { timeout: 15000 });
+  }
+  assert((await page.locator('[data-testid="strips-progress"]').innerText()).includes("3/3 bound"), "strips not all bound");
+  pass("3 strips photographed + bound in browser engine (localStorage)");
+  await shot("live-12-setup-strips");
+
+  await page.locator('[data-testid="strips-continue-button"]').click();
+  await page.waitForSelector('[data-testid="voice-step"]');
+  await page.locator('[data-testid="language-hi"]').click();
+  await page.locator('[data-testid="use-sample-voice-button"]').click();
+  await page.waitForSelector('[data-testid="voice-result"][data-provider="local_cue"]');
+  assert((await page.locator('[data-testid="voice-result"]').innerText()).includes("Local cue audio ready"), "voice fallback card missing");
+  pass("voice step uses explicit local cue fallback (no ElevenLabs key)");
+  await shot("live-13-setup-voice");
+
+  await page.locator('[data-testid="launch-patient-button"]').click();
+  await page.waitForURL(/\/cuedose\/patient\/?$/, { timeout: 20000 });
+  await page.waitForSelector('[data-testid="patient-screen"]');
+  await zeroText("patient after static setup publish");
+
+  await page.locator('[data-testid="slot-button-morning"]').click();
+  const medId = await page.locator('[data-testid="dose-card"]').getAttribute("data-med-id");
+  assert(medId && medId.startsWith("lmed_"), `Expected local draft medicine id, got ${medId}`);
+  await zeroText("published local plan morning card");
+  await shot("live-14-published-patient");
+
+  const stored = await page.evaluate(() => JSON.parse(window.localStorage.getItem("cuedose_local_state_v2") || "null"));
+  assert(stored?.published?.language === "hi", "published language not hi");
+  assert(stored?.published?.voice_provider === "local_cue", "published voice provider not local_cue");
+  assert(stored?.draft === null, "draft should be cleared after publish");
+  const audioRes = await context.request.get(new URL("demo/audio/hi/morning.mp3", BASE).href);
+  assert(
+    audioRes.ok() && (audioRes.headers()["content-type"] || "").startsWith("audio/"),
+    `Hindi morning MP3 failed to load (status ${audioRes.status()}, type ${audioRes.headers()["content-type"]})`,
+  );
+  pass("published plan persists in localStorage with Hindi audio", stored.published.prescription_id);
+
+  // Network + runtime health
+  assert(apiRequests.length === 0, `Live static site should not call a backend; saw ${apiRequests.join(", ")}`);
+  pass("zero backend/API calls on live static site (pure keyless browser engine)");
+  assert(pageErrors.length === 0, `Page errors: ${pageErrors.join(" | ")}`);
+  pass("no uncaught page errors");
+  assert(consoleErrors.length === 0, `Console errors: ${consoleErrors.join(" | ")}`);
+  pass("no console errors");
+  assert(failedRequests.length === 0, `Failed requests: ${failedRequests.join(" | ")}`);
+  pass("no failed network requests");
+
+  console.log(`\nLIVE SMOKE PASSED — ${results.length} checks at ${BASE}`);
+} catch (error) {
+  console.error("\nLIVE SMOKE FAILED:", error.message);
+  console.error("Page errors:", pageErrors);
+  console.error("Console errors:", consoleErrors);
+  console.error("Bad responses:", badResponses);
+  console.error("Failed requests:", failedRequests);
+  try {
+    await page.screenshot({ path: path.join(SHOTS, "live-failure.png") });
+  } catch {
+    // ignore
+  }
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

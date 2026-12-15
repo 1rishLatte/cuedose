@@ -56,7 +56,7 @@ Strip verification (`POST /api/verify/strip`) is a separate bounded Gemini Visio
 
 GitHub Pages only serves static files. The exported PWA (`frontend/`, `output: "export"`) therefore includes `frontend/lib/localEngine.ts`, which mirrors the keyless backend behaviour in the browser (same demo regimen, schedule editing, strip binding to localStorage, local cue audio, and the same perceptual strip matching). It is used automatically when no backend URL is configured or the backend is unreachable.
 
-When you deploy the FastAPI backend and set a repository variable `NEXT_PUBLIC_API_BASE_URL` (Settings → Secrets and variables → Actions → Variables), the next Pages build talks to the live backend; API keys then belong only in `backend/.env` (or your host's environment variables).
+When you deploy the FastAPI backend and rebuild the PWA with `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` (see [Deploying](#deploying-github-pages--backend)), the live site talks to the backend; API keys then belong only in `backend/.env` (or your host's environment variables).
 
 ---
 
@@ -84,8 +84,8 @@ On `/patient` and `/patient/verify`, `document.body.innerText.trim()` is **alway
 
 ```text
 .
-├── .github/workflows/deploy-pages.yml   # typecheck + lint + export + GitHub Pages deploy
 ├── backend/
+│   ├── Dockerfile / .dockerignore       # container image for hosted backend + persistent /data disk
 │   ├── main.py                          # FastAPI app factory + endpoints
 │   ├── config.py / db.py / schemas.py   # env settings, SQLite, Pydantic contracts
 │   ├── services/
@@ -111,7 +111,10 @@ On `/patient` and `/patient/verify`, `document.body.innerText.trim()` is **alway
     ├── public/                          # manifest, sw.js, icons, demo strips/audio, .nojekyll
     ├── tests/e2e/                       # Playwright: zero-text, flows, PWA, no-gradient scan
     ├── playwright.config.ts
-    └── scripts/serve-out.mjs            # local static preview server
+    └── scripts/
+        ├── serve-out.mjs                # local static preview server
+        ├── deploy-pages.mjs             # builds + force-pushes static export to gh-pages
+        └── live-smoke.mjs               # 26-check live smoke test against the deployed URL
 ```
 
 ---
@@ -211,9 +214,32 @@ npx playwright test
 - `pytest`: 43 tests covering contracts, pipeline order, partial Adaption fallback, rule edge cases, seed/reset, draft/publish atomicity, strip match/mismatch, mock ElevenLabs clone/cache/invalidation/failure, and mocked Gemini/Adaption HTTP payloads.
 - Playwright: 13 active tests (1 optional visual capture skipped unless `CAPTURE_SCREENSHOTS=1`) covering Quick Launch, zero-text across all states, both slot transitions and half-droplet, voice replay, camera → verify → match loop, corner-triggered mismatch → retry → match, two-way hamburger mode switch, zero-text menu/install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/icons/service worker, full 3-step setup with schedule toggle + strip binding + Sample Voice + publish, microphone recording with countdown ring + waveform (Chromium fake mic), full browser fallback when backend is unreachable, no-gradient scan, and exported asset completeness.
 
-### Deploying to GitHub Pages
+### Deploying (GitHub Pages + backend)
 
-Pushing to `main` runs `.github/workflows/deploy-pages.yml` (typecheck → lint → static export with `NEXT_PUBLIC_BASE_PATH=/<repo>` → upload artifact → deploy Pages). The Pages site is fully functional with no backend or keys; to point it at a live backend set the repository variable `NEXT_PUBLIC_API_BASE_URL` to the backend HTTPS URL and re-run the workflow.
+**Frontend (live now):** GitHub Pages is configured with source `gh-pages` branch (`/`), serving https://1rishlatte.github.io/cuedose/. After frontend changes, publish a new build from `frontend/`:
+
+```powershell
+node scripts/deploy-pages.mjs
+```
+
+The script runs the static export with `NEXT_PUBLIC_BASE_PATH=/cuedose`, stages `frontend/out` in a temporary repo, and force-pushes the `gh-pages` branch. Set `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` in the environment to build against a live backend instead of the keyless browser engine. The GitHub CLI token available during this build lacked the `workflow` scope, so deployment uses the `gh-pages` branch instead of an Actions workflow; `main` holds the source and `gh-pages` holds only the exported site.
+
+**Backend (when API keys are ready):** `backend/Dockerfile` packages the FastAPI app for any container host (Render, Railway, Fly.io, etc.). Configure it with:
+
+- Environment variables from `backend/.env.example` (`GEMINI_API_KEY`, `ADAPTION_MODEL_ID`, `ADAPTION_API_KEY`, `ELEVENLABS_API_KEY`, optional `ADAPTION_API_BASE_URL`).
+- A persistent disk mounted at `/data` (`CUEDOSE_DATA_DIR=/data` keeps `cuedose.db`, uploaded strips and cached MP3s across restarts).
+- Health check path `/api/health`; the app listens on `$PORT` (default `8000`).
+
+Then rebuild the PWA with `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` and `node scripts/deploy-pages.mjs`; CORS is already open (`CUEDOSE_CORS_ORIGINS=*`) for the Pages origin and mobile tunnels.
+
+### Live verification
+
+```powershell
+cd frontend
+node scripts/live-smoke.mjs          # defaults to https://1rishlatte.github.io/cuedose/
+```
+
+The live smoke exercises the deployed Pages site in mobile Chromium: manifest/icons/service worker, landing, Quick Launch, all three slots (including the 0.5 half-droplet), voice replay, zero-text menu, camera verify with mismatch → retry → match, full 3-step static setup, localStorage publish, and asserts zero backend/API calls, zero page errors, zero console errors and zero failed requests. Screenshots are written to `frontend/test-results/live/`.
 
 ---
 

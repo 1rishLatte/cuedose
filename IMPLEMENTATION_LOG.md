@@ -54,7 +54,27 @@ Workspace: `C:\Users\aadar\cuedose` (created greenfield). All timestamps are app
 19. `shell npx playwright test` (final local full run) → **13 passed, 1 skipped (gated visual capture), 0 failed** in 34.3s.
 20. Backend `pytest` re-confirmed **43 passed**. Lint clean, tsc clean, static build clean.
 
-## Phase 3 — Deployment via GitHub Pages (in progress)
+## Phase 3 — Deployment via GitHub Pages
 
-1. Wrote `.gitignore`, `.github/workflows/deploy-pages.yml`, `README.md`, this log.
-2. Next: create GitHub repository `1rishLatte/cuedose`, push `main`, enable Pages (GitHub Actions), watch workflow, then run live Playwright smoke test/browser screenshots against `https://1rishlatte.github.io/cuedose/`.
+1. `write` `.gitignore`, README, implementation log, initial Actions workflow; `shell git status` / `git check-ignore` verified venv, DB, static runtime media, node_modules, .next, out, test-results are ignored. 112 files staged.
+2. `shell git commit` → `59ad01f`; noticed generated `frontend/tsconfig.tsbuildinfo` was tracked → removed from index, added to `.gitignore`, amended commit (`d49ab8c`).
+3. `shell gh repo create 1rishLatte/cuedose --public ... --push` → repo created (`https://github.com/1rishLatte/cuedose`) but push rejected: gh OAuth token lacks `workflow` scope for `.github/workflows/deploy-pages.yml`.
+4. `execute` searched GitHub MCP tools (`create_or_update_file`, `push_files`); `get_file_contents` worked, but `create_or_update_file` for the workflow file failed (same workflow-scope limitation).
+5. `shell git rm --cached .github/workflows/deploy-pages.yml` (kept temporarily excluded locally), amended commit `6c3fe2b`, `git push -u origin main` succeeded.
+6. `shell` built static export with `NEXT_PUBLIC_BASE_PATH=/cuedose`, `NEXT_PUBLIC_API_BASE_URL=''` → checked `/cuedose/_next/` in `out/index.html`, `.nojekyll` present, 56 exported files.
+7. `shell` copied `out` to temp dir, initialized `gh-pages`, committed, force-pushed `gh-pages` to GitHub. `gh api POST .../pages` returned 409 "already enabled" → `GET .../pages` showed source `gh-pages` `/`, HTTPS enforced, status building. Polled URL → **LIVE 200 after 12s**, status `built`, URL `https://1rishlatte.github.io/cuedose/`.
+8. `write` `frontend/scripts/live-smoke.mjs` (Playwright full Chromium, 390×844, live URL, screenshots to `test-results/live/`).
+9. First live smoke run: all UI/zero-text/setup/PWA checks passed, but failed on console 404s + audio assertion. Probed MP3 paths (`200 audio/mp3`), found Pages serves `audio/mp3` (adjusted smoke) and traced real bug: `404 https://1rishlatte.github.io/cuedose/cuedose/demo/strips/glycomet_gp1.png` → verify page pre-resolved `referenceUrl`, then `StripRing` called `resolveMediaUrl` again, doubling the base path. The audio `requestfailed` was an intentional abort when the smoke test toggled replay off.
+10. Fixed `frontend/lib/assets.ts` `assetUrl()` to be idempotent (never prefixes an already-prefixed basePath). Rebuilt with basePath `/cuedose`, force-pushed `gh-pages` (Pages rebuilt in ~10s). Updated smoke to accept `audio/*` and ignore `net::ERR_ABORTED`.
+11. Live smoke rerun → **LIVE SMOKE PASSED — 26 checks** at `https://1rishlatte.github.io/cuedose/`: landing, no overflow, manifest/icons, service worker, text menu, Quick Launch, zero-text at all states, all 3 slots incl. half-droplet, voice replay, zero-text menu icon-only, verify ready, mismatch enlarged reference, match overlay, return to night slot, static setup sample Rx rules fallback, 3 strips bound in localStorage, local cue voice fallback, publish to patient, persisted Hindi audio, zero API calls, no page/console errors, no failed requests. Reviewed live screenshots (`live-01`…`live-14`).
+12. `write` `frontend/scripts/deploy-pages.mjs` (build → temp repo → force-push `gh-pages`), `backend/Dockerfile`, `backend/.dockerignore`; updated `backend/config.py` with optional `CUEDOSE_DATA_DIR` for persistent hosted data; README updated (deployment via gh-pages branch, backend hosting for keys later, live smoke docs). First deploy-script run failed on Windows git identity quoting (status 128) → switched to env-provided `GIT_AUTHOR_*`/`GIT_COMMITTER_*`; rerun succeeded (`bf5b2c4` pushed to gh-pages).
+13. Removed the local untracked workflow file (not in remote; gh-pages branch is the deployment source of truth). Pages rebuilt; second live smoke rerun → **LIVE SMOKE PASSED — 26 checks**.
+14. Final local gates re-run after changes: `tsc --noEmit` clean; `npm run lint` → No ESLint warnings or errors; `next build` static export clean; Playwright **13 passed, 1 skipped (gated visual capture), 0 failed**; pytest **43 passed, 1 warning in 1.30s**; `CUEDOSE_DATA_DIR` override smoke-verified (`data dir override -> cuedose-data-check cuedose.db`).
+
+## Final status
+
+- **Live URL:** https://1rishlatte.github.io/cuedose/ (GitHub Pages, source `gh-pages` `/`, HTTPS enforced)
+- **Repo:** https://github.com/1rishLatte/cuedose (branch `main` = source, branch `gh-pages` = built static PWA)
+- **Backend:** FastAPI + SQLite complete/tested locally; Dockerfile + `CUEDOSE_DATA_DIR` ready for hosting with persistent disk when API keys are added. The live Pages site runs the keyless browser engine; rebuild with `NEXT_PUBLIC_API_BASE_URL` to point at a deployed backend.
+- **No API keys present or required** for live operation; Gemini/Adaption/ElevenLabs paths are implemented and mock-tested, with explicit labelled fallbacks everywhere.
+- **Redeploy:** `cd frontend && node scripts/deploy-pages.mjs`; **live test:** `cd frontend && node scripts/live-smoke.mjs`.

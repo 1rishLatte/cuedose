@@ -53,7 +53,14 @@ class Settings:
         if path.exists():
             load_dotenv(path, override=False)
 
+        # Hosted deployments (Docker/Render/Railway) can point runtime SQLite + media
+        # at a persistent disk while seed fixture assets stay in the repo.
+        data_dir_env = _clean(os.getenv("CUEDOSE_DATA_DIR"))
+        data_dir = Path(data_dir_env) if data_dir_env else None
+
         settings = cls(
+            static_dir=(data_dir / "static") if data_dir else BASE_DIR / "static",
+            db_path=(data_dir / "cuedose.db") if data_dir else BASE_DIR / "cuedose.db",
             gemini_api_key=_clean(os.getenv("GEMINI_API_KEY")),
             gemini_model=_clean(os.getenv("GEMINI_MODEL")) or "gemini-2.5-flash",
             gemini_endpoint=_clean(os.getenv("GEMINI_ENDPOINT"))
