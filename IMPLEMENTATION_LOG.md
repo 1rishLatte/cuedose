@@ -1,0 +1,60 @@
+# CueDose — Chronological Implementation & Tool Log
+
+Workspace: `C:\Users\aadar\cuedose` (created greenfield). All timestamps are approximate local session time; commands ran on Windows PowerShell with Node 26.13.0, npm 12.2.1, Python 3.12 venv.
+
+## Phase 0 — Planning & inspection (before approval)
+
+1. `read C:\Users\aadar` + `shell Get-ChildItem -Force` → no existing CueDose/frontend/backend project; home dir only.
+2. `shell` candidate folders (Documents/Downloads/OneDrive/Desktop) + tool versions → no prior CueDose work; Node 26.13.0, npm 12.2.1, Python 3.15.2 (+ 3.12 available), git 2.56.0, no system ffmpeg.
+3. `shell` env presence + `pip show` → GEMINI_API_KEY, ELEVENLABS_API_KEY, ADAPTION_MODEL_ID, ADAPTION_API_KEY all unset; pytest 9.2.0 + Pillow 13.0.0 present; FastAPI etc. absent.
+4. `shell` global npm + Playwright cache + OneDrive search → Playwright browsers cached, no project.
+5. `shell py -0p` + bundled Playwright ffmpeg encoders → Python 3.12 installed; bundled ffmpeg has no MP3 encoder.
+6. `websearch` Adaption API docs → HTTP 402 (no data retrieved).
+7. Presented initial Wave 1 plan; user requested revisions (hamburger menu with two-way Text/Zero-Text toggle + Add to Home Screen, no gradients; then redesigned Gemini → Adaption → ElevenLabs ownership). Plan revised in conversation; Plan mode lifted by application; goal set: build, deploy via GitHub, test and iterate without API keys.
+
+## Phase 1 — Backend implementation
+
+1. `shell` created project folders + `git init -b main`; queried `npm view next@14 version` (14.2.35), Playwright cache/global CLI; `gh repo list` (authenticated as 1rishLatte, repos listed, no cuedose).
+2. `shell` created `backend/.venv` with Python 3.12 and installed FastAPI, Uvicorn, httpx, python-multipart, python-dotenv, Pillow, pytest, lameenc → fastapi 0.168.1, httpx 0.29.0, lameenc OK; npm view packages.
+3. `write` backend foundation: `requirements.txt`, `.env.example`, `pytest.ini`, `config.py`, `schemas.py`, `db.py`.
+4. `write` backend services: `services/__init__.py`, `rule_analyzer.py`, `gemini_extractor.py`, `adaption_analyzer.py`, `safety_rules.py`.
+5. `write` `services/rx_parser.py` (orchestrator, provider fallback metadata, draft persistence).
+6. `write` `services/voice_scripts.py` (en/hi/ta localized scripts + content hash), `services/voice_service.py` (ElevenLabs clone/TTS/cache + local cue fallback), `services/strip_verifier.py` (Gemini + Pillow similarity fallback).
+7. `write` `scripts/generate_demo_assets.py`; ran it → 3 strips (1080×720), 15 MP3 cues (3 languages × 5 clips), 4 PWA icons generated; read/inspected strip PNGs + icon.
+8. `write` `main.py` (all endpoints, seed/reset, draft/publish); edits to `db.py`, `rule_analyzer.py`, import cleanup.
+9. `shell` TestClient smoke seed/verify → health 200, seed 200 (Telma 40, Dolo 650, Glycomet GP 1), verify same match True, wrong match False detected med-dolo-650.
+10. `shell` calibrated local similarity matrix → same reencoded JPEG 1.000, cross-strip 0.678/0.210/0.119 (threshold 0.86).
+11. `write` pytest suite: `tests/conftest.py`, `tests/test_rules_and_pipeline.py`, `tests/test_api.py`, `tests/__init__.py`.
+12. `shell pytest` first run → 3 failures; fixed (a) `rule_analyzer` plain-token check swallowing dose-prefixed forms (`1/2 HS`, `2 BD`), (b) ElevenLabs fallback test cache collision (fake clone now returns distinct voice ids). Final: **43 passed** (FastAPI TestClient deprecation warning only).
+
+## Phase 2 — Frontend implementation
+
+1. `write` package.json (Next 14.2.35, React 18.3.1, Framer Motion 11.18.2, Lucide 0.468.0, Tailwind 3.4.19, TypeScript 5.7.3), next.config.mjs, tsconfig, tailwind, postcss, eslint, .env.local.example, static preview server.
+2. `shell npm install` → peer conflict with Playwright alpha vs Next optional peer; pinned `@playwright/test` 1.66.0 → installed 397 packages, tsc/playwright available.
+3. `write` lib files (parallel): `types.ts`, `errors.ts`, `assets.ts`, `demoData.ts`, `audio.ts` (WebAudio chimes + MP3 playback), `haptics.ts`.
+4. `write` `imageSimilarity.ts` (browser histogram + grayscale correlation + dHash), `localEngine.ts` (localStorage plans, sample parsing, toggles, data-URL strip binding, local cues, activation, local verify), `api.ts` (backend-first + automatic local fallback).
+5. `write` globals.css (safe areas, flat theme, zero-mode hide rule), `components/providers.tsx` (Mode + Install + service worker), `app/layout.tsx`, `public/manifest.webmanifest`, `public/sw.js`, `.nojekyll`.
+6. `write` `components/BrandMark.tsx`, `shell/InstallGuide.tsx` (icon-only), `shell/AppMenu.tsx` (text + icon-only zero menu, two-way mode, install).
+7. `write` landing `app/page.tsx` (Text Mode hub, Quick Launch, 3 steps, menu).
+8. `write` setup pieces: `setup/types.ts`, `setup/StepRx.tsx` (scan/upload/sample, provenance badges, review toggles, safety alerts), `setup/StepStrips.tsx` (strip photo capture, ring swatches, chime preview, bind), `setup/StepVoice.tsx` (language pills, 30s countdown ring + waveform recorder, Sample Voice, provider result), `app/setup/page.tsx` (stepper, draft orchestration, sticky Launch Patient View CTA, toasts).
+9. `write` patient primitives: `StripRing.tsx`, `DoseDroplets.tsx` (0.5 half / full / multiple), `DiurnalSelector.tsx`, `ZeroTextLoading.tsx`.
+10. `write` zero-text `app/patient/page.tsx` (slot selector, cream card, strip ring, droplets, ear replay, thumb-zone camera) and `app/patient/verify/page.tsx` (rear camera + simulated viewfinder fallback, PiP, pulsing verify loader, emerald match with falling droplets + glass, amber mismatch pulse + enlarged reference, corner mismatch trigger, haptics).
+11. `shell npx tsc --noEmit` → syntax error in StepVoice waveform ternary; fixed. Re-run → clean.
+12. `shell npm run lint` → error: `useSampleVoice` treated as React Hook; renamed to `handleSampleVoice`; re-run clean.
+13. `shell npm run build` → static export success (5 routes); warning `devIndicators` boolean invalid → removed from next.config.mjs.
+14. `shell npx playwright install chromium` → downloaded matching Chromium/headless shell (rev 1259).
+15. `write` `playwright.config.ts`, `tests/e2e/helpers.ts`, `app.spec.ts`, `quality.spec.ts`.
+16. `shell npx playwright test` (first run) → 10 passed, 1 failed (setup flow test waited for `dose-card` while current Kolkata slot was noon = empty after moving Dolo off noon). Fixed test to select morning explicitly → test passed.
+17. `write` `visual.spec.ts` (gated by `CAPTURE_SCREENSHOTS=1`); ran capture → 17 PNGs. `read` all key screenshots → findings:
+    - Patient card disappeared briefly between slot switches (AnimatePresence wait mode) → removed wait mode, instant responsive mount.
+    - Toast from step 1 lingered into steps 2–3 → removed redundant parse/voice toasts and clear toast on step change.
+    - "Scan with camera" wrapped to 2 lines → shortened to "Take photo"; badge "Sample Rx fixture" shortened; chime buttons stacked icon above label; landing footer border opacity normalized.
+    - Setup header compacted after step 1 (removes hero copy on steps 2–3; adds sr-only h1 for accessibility).
+18. `write` `voice-recorder.spec.ts` (fake mic + countdown ring/waveform) + added full local-fallback setup test in app.spec. `shell` build + tests → 12 passed, recorder failed: headless shell lacks audio capture (`NotSupportedError`). Debug probe confirmed; switched Playwright config to `channel: "chromium"` (full Chromium new headless) → getUserMedia fake audio works. Waveform was flat for silent fake mic → added subtle animated baseline shimmer in waveform calculation. Recorder test passes.
+19. `shell npx playwright test` (final local full run) → **13 passed, 1 skipped (gated visual capture), 0 failed** in 34.3s.
+20. Backend `pytest` re-confirmed **43 passed**. Lint clean, tsc clean, static build clean.
+
+## Phase 3 — Deployment via GitHub Pages (in progress)
+
+1. Wrote `.gitignore`, `.github/workflows/deploy-pages.yml`, `README.md`, this log.
+2. Next: create GitHub repository `1rishLatte/cuedose`, push `main`, enable Pages (GitHub Actions), watch workflow, then run live Playwright smoke test/browser screenshots against `https://1rishlatte.github.io/cuedose/`.

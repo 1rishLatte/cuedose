@@ -1,0 +1,407 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+import db
+from tests.conftest import bind_all_strips, parse_sample, seed_strip_bytes
+
+DEMO_IDS = ["med-telma-40", "med-dolo-650", "med-glycomet-gp1"]
+
+
+def test_health_reports_explicit_keyless_fallbacks(client: TestClient) -> None:
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["providers"]["extractor"]["configured"] is False
+    assert body["providers"]["extractor"]["fallback"] == "sample_fixture"
+    assert body["providers"]["analyzer"]["configured"] is False
+    assert body["providers"]["analyzer"]["fallback"] == "rules"
+    assert body["providers"]["voice"]["configured"] is False
+    assert body["providers"]["voice"]["fallback"] == "local_cue"
+
+
+def test_plan_empty_then_seed_is_deterministic_and_assets_serve(client: TestClient) -> None:
+    empty = client.get("/api/plan/current")
+    assert empty.status_code == 404
+    assert empty.json()["detail"]["code"] == "no_published_plan"
+
+    first = client.post("/api/demo/seed-or-reset")
+    assert first.status_code == 200, first.text
+    plan = first.json()
+    assert plan["prescription_id"] == "demo-rx-001"
+    assert [m["id"] for m in plan["medications"]] == DEMO_IDS
+    assert [m["name"] for m in plan["medications"]] == ["Telma 40", "Dolo 650", "Glycomet GP 1"]
+    assert plan["medications"][0]["schedule"] == {"morning": 1.0, "noon": 0.0, "night": 0.0}
+    assert plan["medications"][1]["schedule"] == {"morning": 0.0, "noon": 1.0, "night": 0.0}
+    assert plan["medications"][2]["schedule"] == {"morning": 0.0, "noon": 0.0, "night": 0.5}
+    assert plan["medications"][2]["dose_per_intake"] == 0.5
+    assert plan["language"] == "en"
+    assert plan["voice_provider"] == "local_cue"
+    assert plan["analysis"]["extractor"] == "sample_fixture"
+    assert plan["analysis"]["analyzer"] == "rules"
+    assert plan["analysis"]["used_fallback"] is True
+    assert all(m["strip_url"] for m in plan["medications"])
+    assert all(m["ring_color"].startswith("#") for m in plan["medications"])
+
+    # static media
+    for med in plan["medications"]:
+        strip = client.get(med["strip_url"])
+        assert strip.status_code == 200
+        assert strip.headers["content-type"].startswith("image/")
+        assert strip.content[:8] == b"\x89PNG\r\n\x1a\n"
+    for clip in ("morning", "noon", "night", "match_confirm", "mismatch_warn"):
+        audio = client.get(plan["audio_urls"][clip])
+        assert audio.status_code == 200
+        assert audio.headers["content-type"] == "audio/mpeg"
+        assert len(audio.content) > 1000
+
+    second = client.post("/api/demo/seed-or-reset")
+    assert second.status_code == 200
+    assert second.json()["medications"] == plan["medications"]
+    assert second.json()["audio_urls"] == plan["audio_urls"]
+
+    current = client.get("/api/plan/current")
+    assert current.status_code == 200
+    assert current.json()["prescription_id"] == "demo-rx-001"
+
+
+def test_keyless_rx_parse_strict_shape_and_draft_does_not_replace_published(client: TestClient) -> None:
+    client.post("/api/demo/seed-or-reset")
+    parsed = parse_sample(client)
+    assert set(parsed.keys()) == {"prescription_id", "medications", "analysis"}
+    assert len(parsed["medications"]) == 3
+    for med in parsed["medications"]:
+        assert set(med.keys()) == {
+            "id",
+            "name",
+            "dose_per_intake",
+            "schedule",
+            "meal_timing",
+            "safety_warning",
+            "needs_review",
+        }
+        assert set(med["schedule"].keys()) == {"morning", "noon", "night"}
+        assert med["needs_review"] is False
+        assert med["safety_warning"]
+    assert parsed["analysis"]["extractor"] == "sample_fixture"
+    assert parsed["analysis"]["analyzer"] == "rules"
+    assert parsed["analysis"]["used_fallback"] is True
+    assert "gemini_not_configured" in parsed["analysis"]["fallback_reason"]
+    assert "adaption_not_configured" in parsed["analysis"]["fallback_reason"]
+
+    # Review the three shorthand-derived schedules.
+    by_name = {m["name"]: m for m in parsed["medications"]}
+    assert by_name["Telma 40"]["meal_timing"] == "before_food"
+    assert by_name["Dolo 650"]["meal_timing"] == "after_food"
+    assert by_name["Dolo 650"]["schedule"] == {"morning": 0.0, "noon": 1.0, "night": 0.0}
+    assert by_name["Glycomet GP 1"]["schedule"] == {"morning": 0.0, "noon": 0.0, "night": 0.5}
+    assert by_name["Glycomet GP 1"]["meal_timing"] == "with_food"
+    assert "Paracetamol" in by_name["Dolo 650"]["safety_warning"]
+    assert "Blood-pressure" in by_name["Telma 40"]["safety_warning"]
+
+    # Draft edits must not leak into the published plan.
+    current = client.get("/api/plan/current").json()
+    assert current["prescription_id"] == "demo-rx-001"
+
+
+def test_parse_without_file_is_allowed_in_keyless_mode(client: TestClient) -> None:
+    response = client.post("/api/rx/parse")
+    assert response.status_code == 200
+    assert len(response.json()["medications"]) == 3
+
+
+def test_review_toggle_bind_voice_and_atomic_activate(client: TestClient) -> None:
+    client.post("/api/demo/seed-or-reset")
+    parsed = parse_sample(client)
+    pid = parsed["prescription_id"]
+    meds = parsed["medications"]
+
+    # Toggling Dolo from noon to morning+night via PATCH.
+    dolo = next(m for m in meds if m["name"] == "Dolo 650")
+    patch = client.patch(
+        f"/api/medications/{dolo['id']}",
+        json={"schedule": {"morning": 1, "noon": 0, "night": 1}},
+    )
+    assert patch.status_code == 200, patch.text
+    assert patch.json()["schedule"] == {"morning": 1.0, "noon": 0.0, "night": 1.0}
+    assert patch.json()["dose_per_intake"] == 1.0
+    assert patch.json()["needs_review"] is False
+
+    # A zero schedule becomes needs_review and blocks activation later.
+    zero = client.patch(
+        f"/api/medications/{dolo['id']}",
+        json={"schedule": {"morning": 0, "noon": 0, "night": 0}},
+    )
+    assert zero.json()["needs_review"] is True
+    assert "Schedule unclear" in zero.json()["safety_warning"]
+    restored = client.patch(
+        f"/api/medications/{dolo['id']}",
+        json={"schedule": {"morning": 1, "noon": 0, "night": 1}},
+    )
+    assert restored.json()["needs_review"] is False
+
+    # Validation errors.
+    assert client.patch(f"/api/medications/{dolo['id']}", json={"schedule": {"morning": 5, "noon": 0, "night": 0}}).status_code == 422
+    assert client.patch("/api/medications/nope", json={"schedule": {"morning": 1, "noon": 0, "night": 0}}).status_code == 404
+    bad_chime = client.post(
+        "/api/strips/bind",
+        data={"medication_id": meds[0]["id"], "ring_color": "#22C55E", "chime_id": "airhorn"},
+        files={"file": ("strip.png", seed_strip_bytes(), "image/png")},
+    )
+    assert bad_chime.status_code == 422
+    bad_color = client.post(
+        "/api/strips/bind",
+        data={"medication_id": meds[0]["id"], "ring_color": "green", "chime_id": "soft-bell"},
+        files={"file": ("strip.png", seed_strip_bytes(), "image/png")},
+    )
+    assert bad_color.status_code == 422
+
+    # Activation without strips -> structured conflict, still not published.
+    no_strips = client.post("/api/plan/activate", json={"prescription_id": pid})
+    assert no_strips.status_code == 409
+    assert no_strips.json()["detail"]["code"] == "strip_not_bound"
+    assert len(no_strips.json()["detail"]["medication_ids"]) == 3
+    assert client.get("/api/plan/current").json()["prescription_id"] == "demo-rx-001"
+
+    # Bind strips with chosen ring colors + chimes.
+    bind_all_strips(client, meds)
+
+    # Voice clone local fallback (Hindi) via sample shortcut.
+    voice = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": pid, "language": "hi", "use_sample": "true"},
+    )
+    assert voice.status_code == 200, voice.text
+    vbody = voice.json()
+    assert vbody["provider"] == "local_cue"
+    assert vbody["language"] == "hi"
+    assert "sample_voice_shortcut" in vbody["fallback_reason"]
+    assert client.get(vbody["audio_urls"]["morning"]).status_code == 200
+    assert client.post(
+        "/api/voice/clone", data={"prescription_id": pid, "language": "fr", "use_sample": "true"}
+    ).status_code == 422
+
+    # Activate atomically.
+    activated = client.post("/api/plan/activate", json={"prescription_id": pid})
+    assert activated.status_code == 200, activated.text
+    plan = activated.json()
+    assert plan["prescription_id"] == pid
+    assert plan["language"] == "hi"
+    assert plan["medications"][1]["schedule"] == {"morning": 1.0, "noon": 0.0, "night": 1.0}
+    assert plan["medications"][0]["ring_color"] == "#22C55E"
+    assert plan["medications"][0]["chime_id"] == "soft-bell"
+    assert plan["medications"][1]["ring_color"] == "#FF5A36"
+    assert plan["medications"][1]["chime_id"] == "bright-chime"
+    assert plan["voice_provider"] == "local_cue"
+
+    current = client.get("/api/plan/current").json()
+    assert current["prescription_id"] == pid
+    assert current["audio_urls"] == plan["audio_urls"]
+
+    # Published plans cannot be edited or re-bound.
+    assert client.patch(
+        f"/api/medications/{dolo['id']}", json={"schedule": {"morning": 1, "noon": 0, "night": 0}}
+    ).status_code == 409
+    assert client.post(
+        "/api/strips/bind",
+        data={"medication_id": meds[0]["id"], "ring_color": "#F3E7CC", "chime_id": "soft-bell"},
+        files={"file": ("strip.png", seed_strip_bytes(), "image/png")},
+    ).status_code == 409
+
+    # Reset restores the deterministic demo.
+    reset = client.post("/api/demo/seed-or-reset").json()
+    assert reset["prescription_id"] == "demo-rx-001"
+    assert client.get("/api/plan/current").json()["prescription_id"] == "demo-rx-001"
+
+
+def test_voice_clone_accepts_recorded_sample_and_language_switch(client: TestClient) -> None:
+    parsed = parse_sample(client)
+    pid = parsed["prescription_id"]
+    bind_all_strips(client, parsed["medications"])
+
+    ta = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": pid, "language": "ta"},
+        files={"sample": ("voice.webm", b"fake-webm-audio-bytes" * 20, "audio/webm")},
+    )
+    assert ta.status_code == 200, ta.text
+    body = ta.json()
+    # No ElevenLabs key -> explicit local cue fallback, never a broken URL.
+    assert body["provider"] == "local_cue"
+    assert "ELEVENLABS_API_KEY" in body["fallback_reason"]
+    assert client.get(body["audio_urls"]["night"]).status_code == 200
+
+    en = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": pid, "language": "en", "use_sample": "true"},
+    ).json()
+    assert en["language"] == "en"
+    assert en["audio_urls"]["morning"] != body["audio_urls"]["morning"]
+    assert client.get(en["audio_urls"]["morning"]).status_code == 200
+
+
+def test_verify_strip_match_mismatch_and_errors(client: TestClient) -> None:
+    client.post("/api/demo/seed-or-reset")
+
+    # Same strip (re-encoded JPEG like a canvas frame) -> match.
+    from PIL import Image
+    import io
+
+    image = Image.open(io.BytesIO(seed_strip_bytes("telma_40"))).convert("RGB").resize((960, 640))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=82)
+    same = client.post(
+        "/api/verify/strip",
+        data={"expected_medication_id": "med-telma-40"},
+        files={"frame": ("frame.jpg", buffer.getvalue(), "image/jpeg")},
+    )
+    assert same.status_code == 200
+    assert same.json() == {
+        "match": True,
+        "detected_medication_id": "med-telma-40",
+        "expected_medication_id": "med-telma-40",
+    }
+
+    wrong = client.post(
+        "/api/verify/strip",
+        data={"expected_medication_id": "med-telma-40"},
+        files={"frame": ("frame.png", seed_strip_bytes("dolo_650"), "image/png")},
+    )
+    assert wrong.status_code == 200
+    assert wrong.json()["match"] is False
+    assert wrong.json()["expected_medication_id"] == "med-telma-40"
+    assert wrong.json()["detected_medication_id"] == "med-dolo-650"
+    assert set(wrong.json().keys()) == {"match", "detected_medication_id", "expected_medication_id"}
+
+    unknown = client.post(
+        "/api/verify/strip",
+        data={"expected_medication_id": "nope"},
+        files={"frame": ("frame.png", seed_strip_bytes(), "image/png")},
+    )
+    assert unknown.status_code == 404
+
+    invalid = client.post(
+        "/api/verify/strip",
+        data={"expected_medication_id": "med-telma-40"},
+        files={"frame": ("frame.png", b"not an image", "image/png")},
+    )
+    assert invalid.status_code == 400
+
+    # A draft medicine with no bound strip returns a structured 409.
+    draft = parse_sample(client)
+    unbound = client.post(
+        "/api/verify/strip",
+        data={"expected_medication_id": draft["medications"][0]["id"]},
+        files={"frame": ("frame.png", seed_strip_bytes(), "image/png")},
+    )
+    assert unbound.status_code == 409
+    assert unbound.json()["detail"]["code"] == "strip_not_bound"
+
+
+def test_activate_blocks_unresolved_medication(client: TestClient) -> None:
+    parsed = parse_sample(client)
+    pid = parsed["prescription_id"]
+    meds = parsed["medications"]
+    bind_all_strips(client, meds)
+    client.patch(f"/api/medications/{meds[2]['id']}", json={"schedule": {"morning": 0, "noon": 0, "night": 0}})
+    conflict = client.post("/api/plan/activate", json={"prescription_id": pid})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "unresolved_medications"
+    assert conflict.json()["detail"]["medication_ids"] == [meds[2]["id"]]
+
+
+def test_elevenlabs_path_clones_once_caches_and_invalidates_on_edit(client: TestClient, app, settings) -> None:
+    from config import Settings
+    from services.voice_service import VoiceError
+
+    # Rebuild the app with an ElevenLabs key and mocked HTTP methods so no network is hit.
+    settings.elevenlabs_api_key = "test-eleven-key"
+    parsed = parse_sample(client)
+    pid = parsed["prescription_id"]
+    meds = parsed["medications"]
+    bind_all_strips(client, meds)
+
+    service = app.state.voice_service
+    calls = {"clone": 0, "tts": 0, "tts_fail": False}
+
+    async def fake_clone(sample_bytes, sample_mime, prescription_id):
+        calls["clone"] += 1
+        assert sample_bytes == b"sample-audio" * 40
+        return f"voice_abc{calls['clone']}"
+
+    async def fake_tts(voice_id, text):
+        calls["tts"] += 1
+        assert voice_id in {"voice_abc1", "voice_abc2"}
+        assert isinstance(text, str) and text
+        if calls["tts_fail"]:
+            raise VoiceError("elevenlabs_tts_http_500", code="tts_failed")
+        return b"ID3" + b"\x00" * 2048 + text.encode("utf-8")[:64]
+
+    service._clone_voice = fake_clone  # type: ignore[method-assign]
+    service._tts = fake_tts  # type: ignore[method-assign]
+
+    first = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": pid, "language": "en"},
+        files={"sample": ("voice.webm", b"sample-audio" * 40, "audio/webm")},
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert first_body["provider"] == "elevenlabs"
+    assert first_body["cached"] is False
+    assert first_body["fallback_reason"] is None
+    assert calls == {"clone": 1, "tts": 5, "tts_fail": False}
+    audio_path = settings.static_dir / "audio" / first_body["audio_key"] / "morning.mp3"
+    assert audio_path.is_file()
+    assert client.get(first_body["audio_urls"]["morning"]).status_code == 200
+
+    # Same plan + language -> cache hit, no new clone or TTS.
+    second = client.post(
+        "/api/voice/clone", data={"prescription_id": pid, "language": "en", "use_sample": "false"}
+    ).json()
+    assert second["provider"] == "elevenlabs"
+    assert second["cached"] is True
+    assert second["audio_key"] == first_body["audio_key"]
+    assert calls["clone"] == 1 and calls["tts"] == 5
+
+    # Edit schedule -> new content key, TTS re-synthesizes, voice_id is reused (no new clone).
+    dolo = next(m for m in meds if m["name"] == "Dolo 650")
+    client.patch(f"/api/medications/{dolo['id']}", json={"schedule": {"morning": 0, "noon": 0, "night": 1}})
+    third = client.post(
+        "/api/voice/clone", data={"prescription_id": pid, "language": "en", "use_sample": "false"}
+    ).json()
+    assert third["provider"] == "elevenlabs"
+    assert third["cached"] is False
+    assert third["audio_key"] != first_body["audio_key"]
+    assert calls["clone"] == 1 and calls["tts"] == 10
+
+    # Activation reuses current audio, published plan points at the fresh key.
+    activated = client.post("/api/plan/activate", json={"prescription_id": pid})
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["audio_key"] == third["audio_key"]
+    assert activated.json()["voice_provider"] == "elevenlabs"
+
+    # API failure on TTS for a new draft -> explicit local cue fallback.
+    calls["tts_fail"] = True
+    draft = parse_sample(client)
+    draft_pid = draft["prescription_id"]
+    bind_all_strips(client, draft["medications"])
+    fallback = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": draft_pid, "language": "en"},
+        files={"sample": ("voice.webm", b"sample-audio" * 40, "audio/webm")},
+    )
+    assert fallback.status_code == 200, fallback.text
+    fbody = fallback.json()
+    assert fbody["provider"] == "local_cue"
+    assert "elevenlabs_tts_failed" in fbody["fallback_reason"]
+    assert client.get(fbody["audio_urls"]["morning"]).status_code == 200
+    activated_draft = client.post("/api/plan/activate", json={"prescription_id": draft_pid})
+    assert activated_draft.status_code == 200
+    assert activated_draft.json()["voice_provider"] == "local_cue"
+    # Even after failure, the newly cloned voice id is remembered for a future retry.
+    stored = db.get_prescription(settings.db_path, draft_pid)
+    assert stored and stored["voice_id"] == "voice_abc2"
+    assert calls["clone"] == 2

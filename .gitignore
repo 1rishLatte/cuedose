@@ -1,0 +1,23 @@
+# Python / backend
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.pytest_cache/
+backend/.env
+backend/cuedose.db
+backend/cuedose.db-*
+backend/static/
+
+# Node / frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/test-results/
+frontend/playwright-report/
+frontend/.env.local
+frontend/tsconfig.tsbuildinfo
+
+# Misc
+*.log
+.DS_Store
+Thumbs.db

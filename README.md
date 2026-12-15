@@ -1,0 +1,222 @@
+# CueDose
+
+**Right medicine. Right time. Shown, spoken, verified.**
+
+CueDose is a mobile-first PWA + FastAPI backend for patients who cannot read prescriptions. A caregiver scans a handwritten Indian prescription, CueDose decodes shorthand (`OD`, `BD`, `TDS`, `HS`, `AC`, `PC`, `1-0-1`, `1/2-0-1/2`), binds each blister strip with a color ring + chime, and records a family voice. The patient then gets a **zero-text** screen (no words, numbers, punctuation, or visible alt text in the DOM) with strip photos, dose droplets, voice replay, and closed-loop camera verification.
+
+It works immediately **without any API keys** using explicit, labelled fallbacks; adding provider keys later switches on Gemini, Adaption and ElevenLabs without code changes.
+
+- **Live site (GitHub Pages):** https://1rishlatte.github.io/cuedose/
+- **Repository:** https://github.com/1rishLatte/cuedose
+
+---
+
+## Architecture
+
+### Prescription pipeline (single source of truth per stage)
+
+```text
+Rx photo
+  │
+  ▼
+[1] Gemini 2.5 Flash — extractor ONLY              backend/services/gemini_extractor.py
+    image → rx-extract/v1 (structured raw shorthand tokens; no schedule fields allowed)
+    keyless fallback: Sample Rx fixture (same schema, clearly labelled)
+  │
+  ▼
+[2] Adaption analyzer (or deterministic rules)     backend/services/adaption_analyzer.py
+    rx-extract/v1 JSON → rx-analysis/v1            backend/services/rule_analyzer.py
+    (canonical dose, morning/noon/night, meal timing, unresolved flags, confidence)
+  │
+  ▼
+[3] Deterministic finalizer                        backend/services/safety_rules.py
+    schema guardrails + local safety table + needs_review flags → SQLite DRAFT
+  │
+  ▼  caregiver reviews/toggles → binds strips → records voice
+[4] ElevenLabs — sole real voice provider          backend/services/voice_service.py
+    finalized plan → localized scripts → content-addressed audio_key
+    instant voice clone + parallel eleven_multilingual_v2 TTS → cached MP3s
+    keyless/API-failure fallback: explicitly labelled local cue MP3s
+  │
+  ▼
+[5] POST /api/plan/activate (atomic publish) → GET /api/plan/current → zero-text patient PWA
+```
+
+Strip verification (`POST /api/verify/strip`) is a separate bounded Gemini Vision call; without a key it uses a labelled Pillow perceptual-similarity fallback.
+
+### Reliability rules
+
+- **Gemini cannot make schedule decisions.** Its output schema (`ExtractedLine`) forbids `morning/noon/night/dose_per_intake`.
+- **One analyzer of record.** When `ADAPTION_MODEL_ID` + `ADAPTION_API_KEY` are configured Adaption is authoritative; invalid/missing lines fall back per-line to `RuleAnalyzer` and are flagged `needs_review`. With no Adaption configured, `RuleAnalyzer` (`rules-v1`) runs through the identical contract. Unclear shorthand (e.g. `SOS`) is never guessed into a schedule.
+- **Draft vs published.** Parsing creates a draft; edits, strip binding and voice work never leak into `GET /api/plan/current` until `POST /api/plan/activate` publishes atomically.
+- **Voice cache follows content.** `audio_key = hash(localized scripts + language + provider + voice_id + model + script_version)`. Editing a schedule invalidates stale audio automatically; re-synthesis reuses the stored ElevenLabs `voice_id` (no second recording). Voice samples are only kept in memory for the clone request.
+- **Fallbacks are never silent.** API responses carry `analysis.extractor`, `analysis.analyzer`, `analysis.used_fallback`, `analysis.fallback_reason`, and `voice_provider`.
+
+### Why a browser fallback engine?
+
+GitHub Pages only serves static files. The exported PWA (`frontend/`, `output: "export"`) therefore includes `frontend/lib/localEngine.ts`, which mirrors the keyless backend behaviour in the browser (same demo regimen, schedule editing, strip binding to localStorage, local cue audio, and the same perceptual strip matching). It is used automatically when no backend URL is configured or the backend is unreachable.
+
+When you deploy the FastAPI backend and set a repository variable `NEXT_PUBLIC_API_BASE_URL` (Settings → Secrets and variables → Actions → Variables), the next Pages build talks to the live backend; API keys then belong only in `backend/.env` (or your host's environment variables).
+
+---
+
+## Visual system
+
+- Soft Black `#18181A` background, elevated `#222225` surfaces, Butter Cream `#F3E7CC` cards/typography
+- Semantic accents: Emerald `#22C55E` (correct strip), Amber `#F59E0B` (wrong strip), Coral `#FF5A36` (active diurnal sun / droplets)
+- **Zero gradients** — enforced by a Playwright static scan across source and compiled CSS; all surfaces, glows/halos, overlays and artwork use flat fills, borders, rings, opacity and motion.
+- Mobile-only shell (`max-w-md mx-auto min-h-[100dvh]`), safe-area insets, ≥56px touch targets, thumb-zone camera button, Framer Motion spring transitions.
+
+### Navigation (hamburger menu)
+
+A single 56×56 hamburger button owns both controls on every route:
+
+- **Text Mode / Zero-Text Mode toggle** — two-way. Text → Zero-Text immediately hides the text shell and navigates to `/patient`; Zero-Text menu is icon-only and can switch back to the last Text Mode route (`/` or `/setup`).
+- **Add to Home Screen / Install** — calls `beforeinstallprompt.prompt()` on Android Chrome when available; otherwise opens an icon-only visual install guide (iOS Share → Add to Home Screen glyphs).
+
+### Zero-text guardrail
+
+On `/patient` and `/patient/verify`, `document.body.innerText.trim()` is **always `""`** — idle, loading, menu open, install guide open, verifying, match, mismatch, and after returning to `/patient`. Verified by Playwright. Icons are inline SVG/Lucide SVGs with `aria-hidden`; every patient image has `alt=""`; labels exist only as `aria-label`.
+
+---
+
+## Repository layout
+
+```text
+.
+├── .github/workflows/deploy-pages.yml   # typecheck + lint + export + GitHub Pages deploy
+├── backend/
+│   ├── main.py                          # FastAPI app factory + endpoints
+│   ├── config.py / db.py / schemas.py   # env settings, SQLite, Pydantic contracts
+│   ├── services/
+│   │   ├── gemini_extractor.py          # Stage 1: image → rx-extract/v1
+│   │   ├── adaption_analyzer.py         # Stage 2: Adaption HTTP adapter
+│   │   ├── rule_analyzer.py             # Stage 2 fallback: deterministic rules-v1
+│   │   ├── rx_parser.py                 # orchestrator + draft persistence
+│   │   ├── safety_rules.py              # deterministic warnings + finalizer
+│   │   ├── voice_scripts.py             # localized scripts + content hashing
+│   │   ├── voice_service.py             # Stage 4: ElevenLabs + cache + cue fallback
+│   │   └── strip_verifier.py            # closed-loop verification
+│   ├── scripts/generate_demo_assets.py  # strips, MP3 cues, PWA icons (flat colours)
+│   ├── seed_assets/                     # generated fixture strips/audio (committed)
+│   ├── tests/                           # pytest (43 tests; providers mocked, keyless paths live)
+│   ├── requirements.txt / .env.example / pytest.ini
+└── frontend/
+    ├── app/                             # Next.js 14 App Router (static export)
+    │   ├── page.tsx                     # Text Mode landing hub + Quick Launch
+    │   ├── setup/page.tsx               # 3-step caregiver setup
+    │   └── patient/…                    # zero-text dose + verify routes
+    ├── components/                      # BrandMark, providers, shell menu/guide, setup, patient
+    ├── lib/                             # api + localEngine, audio, haptics, similarity, demoData
+    ├── public/                          # manifest, sw.js, icons, demo strips/audio, .nojekyll
+    ├── tests/e2e/                       # Playwright: zero-text, flows, PWA, no-gradient scan
+    ├── playwright.config.ts
+    └── scripts/serve-out.mjs            # local static preview server
+```
+
+---
+
+## API
+
+Base URL: `http://127.0.0.1:8000` locally (interactive docs at `/docs`).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Provider capability flags (never exposes keys) |
+| `POST` | `/api/rx/parse` | multipart `file`: extract → analyze → finalize, saves a **draft**; returns `{prescription_id, medications, analysis}` |
+| `PATCH` | `/api/medications/{id}` | JSON `{schedule:{morning,noon,night}}`; edits draft schedule only |
+| `POST` | `/api/strips/bind` | multipart `file`, `medication_id`, `ring_color`, `chime_id`; saves strip + binding |
+| `POST` | `/api/voice/clone` | multipart `prescription_id`, `language` (`ta|hi|en`), `use_sample`, optional `sample`; ElevenLabs or labelled local cue |
+| `POST` | `/api/plan/activate` | JSON `{prescription_id}`; validates strips/schedules, ensures fresh audio, publishes atomically |
+| `GET` | `/api/plan/current` | active published plan + strip/audio URLs + provider metadata |
+| `POST` | `/api/demo/seed-or-reset` | deterministic 1-tap demo reset (3 Indian medicines, strips, audio) |
+| `POST` | `/api/verify/strip` | multipart `frame`, `expected_medication_id`; strict `{match, detected_medication_id, expected_medication_id}` |
+| `GET` | `/static/...` | strips and cached audio |
+
+### Demo seed
+
+| Medicine | Shorthand | Decoded schedule | Meal | Ring / chime |
+|---|---|---|---|---|
+| Telma 40 (Telmisartan 40 mg) | `OD AC` | morning 1 | before food | emerald / soft bell |
+| Dolo 650 (Paracetamol 650 mg) | `0-1-0 PC` | noon 1 | after food | coral / bright chime |
+| Glycomet GP 1 (Metformin 500 mg + Glimepiride 1 mg) | `0-0-1/2 WF` | night 0.5 | with food | amber / deep gong |
+
+Dose droplets support `0.5` (half-filled droplet), `1` and `2` (and sums such as `1.5`).
+
+---
+
+## Adding API keys later
+
+Copy `backend/.env.example` → `backend/.env` and set any of:
+
+```dotenv
+GEMINI_API_KEY=...            # Gemini 2.5 Flash: Rx extraction + live strip verification
+ADAPTION_MODEL_ID=...         # fine-tuned shorthand analyzer
+ADAPTION_API_KEY=...
+ADAPTION_API_BASE_URL=https://api.adaption.ai/v1   # optional override
+ELEVENLABS_API_KEY=...        # Instant Voice Cloning + eleven_multilingual_v2 TTS
+ELEVENLABS_MODEL_ID=eleven_multilingual_v2
+```
+
+Notes:
+- **Adaption API contract:** because no Adaption credentials/docs were available, the adapter follows a documented-in-code JSON envelope (`POST {base}/models/{model_id}/infer` with `{model, task, output_schema, input}`). The request builder and response unwrapping live in `backend/services/adaption_analyzer.py`; adjust those two functions if your Adaption endpoint differs.
+- Gemini / ElevenLabs paths are mock-tested (HTTP payloads, clone-once, cache hits, invalidation, failure fallback). Live calls require real keys.
+- Keyless local fallback audio consists of pre-generated **cue clips**, not cloned speech. The voice provider field is explicit: `local_cue` vs `elevenlabs`.
+
+### Launching locally
+
+```powershell
+# Backend (Python 3.12)
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+
+# Frontend (separate terminal, Node 20+)
+cd frontend
+npm ci
+npm run dev            # http://localhost:3000 (auto-targets backend on 127.0.0.1:8000)
+```
+
+On `localhost` the frontend automatically calls `http://127.0.0.1:8000`; if that backend is down it silently drops into the browser fallback engine. Build a static preview with `npm run build && npm run preview`.
+
+### Asset generation
+
+Committed demo assets can be regenerated deterministically (Pillow + `lameenc`):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts\generate_demo_assets.py
+```
+
+This rewrites `backend/seed_assets/{strips,audio}` plus `frontend/public/demo` and `frontend/public/icons`. No system FFmpeg is needed.
+
+---
+
+## Verification
+
+```powershell
+# Backend
+cd backend
+.\.venv\Scripts\python.exe -m pytest -q
+
+# Frontend
+cd frontend
+npx tsc --noEmit
+npm run lint
+npm run build
+npx playwright test
+```
+
+- `pytest`: 43 tests covering contracts, pipeline order, partial Adaption fallback, rule edge cases, seed/reset, draft/publish atomicity, strip match/mismatch, mock ElevenLabs clone/cache/invalidation/failure, and mocked Gemini/Adaption HTTP payloads.
+- Playwright: 13 active tests (1 optional visual capture skipped unless `CAPTURE_SCREENSHOTS=1`) covering Quick Launch, zero-text across all states, both slot transitions and half-droplet, voice replay, camera → verify → match loop, corner-triggered mismatch → retry → match, two-way hamburger mode switch, zero-text menu/install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/icons/service worker, full 3-step setup with schedule toggle + strip binding + Sample Voice + publish, microphone recording with countdown ring + waveform (Chromium fake mic), full browser fallback when backend is unreachable, no-gradient scan, and exported asset completeness.
+
+### Deploying to GitHub Pages
+
+Pushing to `main` runs `.github/workflows/deploy-pages.yml` (typecheck → lint → static export with `NEXT_PUBLIC_BASE_PATH=/<repo>` → upload artifact → deploy Pages). The Pages site is fully functional with no backend or keys; to point it at a live backend set the repository variable `NEXT_PUBLIC_API_BASE_URL` to the backend HTTPS URL and re-run the workflow.
+
+---
+
+## Medical disclaimer
+
+CueDose is a demonstration project for prescription literacy. It is not a medical device and does not replace professional medical advice. Always confirm schedules and doses with the prescriber or a pharmacist.
