@@ -25,13 +25,13 @@ function DropletGlyph({ size, kind }: { size: number; kind: "full" | "half" }) {
       ) : null}
       <path
         d={path}
-        fill={kind === "full" ? "#FF5A36" : "#F3E7CC"}
+        fill={kind === "full" ? "#C98B55" : "#F3E7CC"}
         stroke="#18181A"
         strokeWidth="4.5"
         strokeLinejoin="round"
       />
       {kind === "half" ? (
-        <path d={path} fill="#FF5A36" clipPath={`url(#${clipId})`} />
+        <path d={path} fill="#C98B55" clipPath={`url(#${clipId})`} />
       ) : (
         <path
           d="M20 43c.5-8 5.5-14 10.5-19"
@@ -92,7 +92,7 @@ export function DoseDroplets({ count, size = 64 }: DoseDropletsProps) {
         >
           <motion.span
             aria-hidden="true"
-            className="absolute inset-x-1.5 inset-y-1.5 rounded-full border-2 border-[#FF5A36]/40"
+            className="absolute inset-x-1.5 inset-y-1.5 rounded-full border-2 border-[#D9A066]/50"
             animate={{ scale: [0.86, 1.1, 0.86], opacity: [0.6, 0.12, 0.6] }}
             transition={{
               duration: 2.3,

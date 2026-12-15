@@ -113,6 +113,30 @@ try {
   const h1 = (await page.locator("h1").first().innerText()).trim();
   assert(h1.includes("Right medicine."), `Unexpected landing h1: ${h1}`);
   pass("landing renders", h1.replace(/\s+/g, " ").slice(0, 60));
+
+  const typography = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const heading = document.querySelector("h1");
+    const display = document.querySelector(".font-display");
+    const accent = document.querySelector("h1 span");
+    return {
+      heading: getComputedStyle(heading).fontFamily,
+      display: getComputedStyle(display).fontFamily,
+      body: getComputedStyle(document.body).fontFamily,
+      accent: getComputedStyle(accent).color,
+      loaded: [...document.fonts].filter((face) => face.status === "loaded").length,
+    };
+  });
+  assert(
+    typography.heading.toLowerCase().includes("hostgrotesk") &&
+      typography.display.toLowerCase().includes("hostgrotesk"),
+    `Header font is not Host Grotesk: ${typography.heading}`,
+  );
+  assert(typography.body.toLowerCase().includes("dmsans"), `Body font is not DM Sans: ${typography.body}`);
+  assert(typography.accent === "rgb(217, 160, 102)", `Accent is not bronze #D9A066: ${typography.accent}`);
+  assert(typography.loaded >= 2, `Expected >=2 loaded self-hosted font faces, got ${typography.loaded}`);
+  pass("typography: Host Grotesk headers + DM Sans body, self-hosted", `${typography.loaded} font faces loaded`);
+  pass("bronze accent applied to display text", typography.accent);
   await shot("live-01-landing");
 
   const layout = await page.evaluate(() => ({
@@ -167,6 +191,20 @@ try {
 
   await page.locator('[data-testid="slot-button-morning"]').click();
   await page.waitForSelector('[data-testid="dose-card"][data-med-id="med-telma-40"]');
+  await page.waitForFunction(
+    () => {
+      const img = document.querySelector('[data-testid="strip-ring"] img');
+      return Boolean(img && img.complete && img.naturalWidth === 1080 && img.naturalHeight === 720);
+    },
+    null,
+    { timeout: 10000 },
+  );
+  const morningPhoto = await page.locator('[data-testid="strip-ring"] img').first().evaluate((img) => ({
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+  }));
+  assert(morningPhoto.width === 1080 && morningPhoto.height === 720, `Real photo strip not loaded: ${JSON.stringify(morningPhoto)}`);
+  pass("real pill photo strip loaded (1080x720)", "med-telma-40");
   await zeroText("patient morning (Telma 40, 1 droplet)");
   await shot("live-04-patient-morning");
 

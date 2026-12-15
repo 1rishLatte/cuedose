@@ -33,6 +33,8 @@ export default defineConfig({
       url: "http://127.0.0.1:8000/api/health",
       reuseExistingServer: true,
       timeout: 120_000,
+      // Deterministic keyless backend for E2E even when backend/.env contains live keys.
+      env: { CUEDOSE_KEYLESS: "1" },
     },
     {
       command: "node scripts/serve-out.mjs",

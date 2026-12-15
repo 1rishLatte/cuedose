@@ -53,7 +53,7 @@ def parse_sample(client: TestClient) -> dict:
 
 def bind_all_strips(client: TestClient, medications: list[dict], keys: list[str] | None = None) -> None:
     keys = keys or ["telma_40", "dolo_650", "glycomet_gp1"]
-    colors = ["#22C55E", "#FF5A36", "#F59E0B"]
+    colors = ["#22C55E", "#C98B55", "#F59E0B"]
     chimes = ["soft-bell", "bright-chime", "deep-gong"]
     for index, med in enumerate(medications):
         response = client.post(

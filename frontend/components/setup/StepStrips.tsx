@@ -222,7 +222,7 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
                 onClick={() => inputRefs.current[med.id]?.click()}
                 data-testid={`strip-photo-button-${index}`}
                 aria-label={`Take or change the photo of the ${med.name} strip`}
-                className="mt-3 block w-full rounded-[22px] p-2 text-left transition active:scale-[0.99]"
+                className="mt-3 block w-full rounded-[16px] p-2 text-left transition active:scale-[0.99]"
                 style={{ backgroundColor: binding.ring }}
               >
                 {previewUrl ? (
@@ -305,7 +305,7 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
                         aria-label={`${chime.label} chime for ${med.name}`}
                         data-testid={`chime-${index}-${chime.id}`}
                         className={[
-                          "flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[15px] border px-1.5 py-2 text-[11px] font-extrabold leading-none transition active:scale-[0.97]",
+                          "flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[10px] border px-1.5 py-2 text-[11px] font-extrabold leading-none transition active:scale-[0.97]",
                           selected
                             ? "border-cream bg-cream text-ink"
                             : "border-cream/12 bg-surface text-cream/65",
@@ -322,7 +322,7 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
               {binding.error ? (
                 <p
                   role="alert"
-                  className="mt-3 rounded-2xl border border-coral/40 bg-coral/10 px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-cream"
+                  className="mt-3 rounded-2xl border border-bronze/45 bg-bronze/10 px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-cream"
                 >
                   {binding.error}
                 </p>
@@ -334,7 +334,7 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
                 disabled={!needsSave || binding.busy}
                 data-testid={`bind-strip-button-${index}`}
                 className={[
-                  "mt-3.5 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[18px] px-4 text-[14px] font-extrabold transition active:scale-[0.985] disabled:cursor-default",
+                  "mt-3.5 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[14px] px-4 text-[14px] font-extrabold transition active:scale-[0.985] disabled:cursor-default",
                   bound && !needsSave
                     ? "bg-emerald/15 text-emerald"
                     : "bg-cream text-ink disabled:opacity-40",
@@ -365,7 +365,7 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
           type="button"
           onClick={onBack}
           data-testid="strips-back-button"
-          className="flex min-h-[56px] items-center justify-center gap-1.5 rounded-[20px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98]"
+          className="flex min-h-[56px] items-center justify-center gap-1.5 rounded-[14px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98]"
         >
           <ArrowLeft size={18} strokeWidth={2.5} aria-hidden="true" />
           Back
@@ -375,7 +375,7 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
           onClick={onContinue}
           disabled={!allBound}
           data-testid="strips-continue-button"
-          className="flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-[20px] bg-cream px-4 text-[15px] font-extrabold text-ink transition active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-cream px-4 text-[15px] font-extrabold text-ink transition active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
         >
           Continue to voice
           <ArrowRight size={19} strokeWidth={2.6} aria-hidden="true" />

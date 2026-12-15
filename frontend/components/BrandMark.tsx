@@ -12,7 +12,7 @@ export function BrandGlyph({ size = 28 }: { size?: number }) {
     >
       <path
         d="M16 2.8C11.2 9.5 6.4 14 6.4 19.3a9.6 9.6 0 0 0 19.2 0C25.6 14 20.8 9.5 16 2.8Z"
-        fill="#FF5A36"
+        fill="#C98B55"
       />
       <path
         d="M11.3 19.6l3.2 3.2 6.3-6.7"
@@ -36,8 +36,8 @@ export function BrandMark({ showWordmark = true }: { showWordmark?: boolean }) {
         <BrandGlyph size={28} />
       </span>
       {showWordmark ? (
-        <span className="text-[22px] font-extrabold leading-none tracking-[-0.03em] text-cream">
-          Cue<span className="text-coral">Dose</span>
+        <span className="font-display text-[23px] font-extrabold leading-none tracking-[-0.035em] text-cream">
+          Cue<span className="text-bronze">Dose</span>
         </span>
       ) : null}
     </Link>

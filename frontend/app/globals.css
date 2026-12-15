@@ -15,10 +15,20 @@ body {
   min-height: 100dvh;
   background-color: #18181a;
   color: #f3e7cc;
+  font-family: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-optical-sizing: auto;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Headings + display type use Host Grotesk (self-hosted variable). Body stays DM Sans. */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-host-grotesk), var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
 button,

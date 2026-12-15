@@ -245,7 +245,7 @@ export default function SetupPage() {
       <main className="flex-1 px-5 pb-[calc(8.75rem+env(safe-area-inset-bottom))]">
         <section className="pt-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-cream/12 bg-surface px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.15em] text-cream/70">
-            <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-bronze" aria-hidden="true" />
             Caregiver setup
           </div>
           {step === 1 ? (
@@ -278,7 +278,7 @@ export default function SetupPage() {
                   <div className="flex w-full items-center">
                     <span
                       className={[
-                        "mx-auto flex h-9 w-9 items-center justify-center rounded-full border text-[12px] font-extrabold transition",
+                        "font-display mx-auto flex h-9 w-9 items-center justify-center rounded-full border text-[13px] font-extrabold transition",
                         done
                           ? "border-emerald bg-emerald text-ink"
                           : active
@@ -370,10 +370,10 @@ export default function SetupPage() {
             onClick={() => void handleLaunch()}
             disabled={launching}
             data-testid="launch-patient-button"
-            className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[22px] bg-cream px-3.5 text-ink shadow-[0_7px_0_0_rgba(0,0,0,0.3)] transition active:translate-y-1 active:shadow-[0_2px_0_0_rgba(0,0,0,0.3)] disabled:translate-y-0 disabled:opacity-80 disabled:shadow-none"
+            className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[14px] bg-cream px-3.5 text-ink shadow-[0_7px_0_0_rgba(0,0,0,0.3)] transition active:translate-y-1 active:shadow-[0_2px_0_0_rgba(0,0,0,0.3)] disabled:translate-y-0 disabled:opacity-80 disabled:shadow-none"
           >
             <span className="flex items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-ink text-cream">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-ink text-cream">
                 {launching ? (
                   <Loader2 size={21} strokeWidth={2.6} className="cue-spin" aria-hidden="true" />
                 ) : (
@@ -385,7 +385,7 @@ export default function SetupPage() {
                   {launching ? "Preparing patient view…" : "Launch Patient View"}
                 </span>
                 <span className="mt-0.5 block text-[11.5px] font-semibold text-ink/55">
-                  {rx ? "Zero-text mode · no words on screen" : "Opens the seeded demo in zero-text mode"}
+                  {rx ? "Zero-text mode · no words on screen" : "Opens the zero-text demo"}
                 </span>
               </span>
             </span>
@@ -411,9 +411,9 @@ export default function SetupPage() {
           >
             <div
               className={[
-                "flex items-start gap-2.5 rounded-[20px] border px-4 py-3 text-[13px] font-bold leading-snug shadow-card",
+                "flex items-start gap-2.5 rounded-[14px] border px-4 py-3 text-[13px] font-bold leading-snug shadow-card",
                 toast.tone === "error"
-                  ? "border-coral/50 bg-coral text-ink"
+                  ? "border-bronze/50 bg-bronze text-ink"
                   : "border-cream/20 bg-cream text-ink",
               ].join(" ")}
             >

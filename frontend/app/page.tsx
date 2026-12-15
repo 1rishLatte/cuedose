@@ -75,7 +75,7 @@ export default function LandingPage() {
       <main className="flex-1 px-5 pb-8">
         <section className="pt-4">
           <div className="inline-flex items-center gap-2 rounded-full border border-cream/12 bg-surface px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.15em] text-cream/70">
-            <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-bronze" aria-hidden="true" />
             Care for patients who can&apos;t read
           </div>
           <h1 className="mt-4 text-[40px] font-extrabold leading-[1.02] tracking-[-0.045em] text-cream">
@@ -83,7 +83,7 @@ export default function LandingPage() {
             <br />
             Right time.
             <br />
-            <span className="text-coral">Shown, spoken,</span> verified.
+            <span className="text-bronze">Shown, spoken,</span> verified.
           </h1>
           <p className="mt-4 max-w-[335px] text-[14.5px] leading-relaxed text-cream/65">
             CueDose turns a handwritten prescription into a calm, zero-text medicine routine —
@@ -97,9 +97,9 @@ export default function LandingPage() {
             onClick={handleQuickLaunch}
             disabled={launching}
             data-testid="quick-launch-button"
-            className="group flex min-h-[62px] w-full items-center gap-3 rounded-[22px] bg-cream px-3.5 text-left text-ink shadow-[0_8px_0_0_rgba(0,0,0,0.3)] transition active:translate-y-1 active:shadow-[0_2px_0_0_rgba(0,0,0,0.3)] disabled:opacity-80"
+            className="group flex min-h-[62px] w-full items-center gap-3 rounded-[14px] bg-cream px-3.5 text-left text-ink shadow-[0_8px_0_0_rgba(0,0,0,0.3)] transition active:translate-y-1 active:shadow-[0_2px_0_0_rgba(0,0,0,0.3)] disabled:opacity-80"
           >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-ink text-cream">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-ink text-cream">
               {launching ? (
                 <Loader2 size={21} strokeWidth={2.6} className="cue-spin" aria-hidden="true" />
               ) : (
@@ -111,7 +111,7 @@ export default function LandingPage() {
                 {launching ? "Preparing demo…" : "Quick Launch Demo"}
               </span>
               <span className="mt-0.5 block text-[12px] font-semibold leading-snug text-ink/60">
-                {launching ? "Seeding medicines, strips and audio" : "Seeds 3 medicines · 1 tap · no keys needed"}
+                {launching ? "Seeding medicines, strips and audio" : "Seeds 3 medicines · no keys needed"}
               </span>
             </span>
             <ArrowRight size={22} strokeWidth={2.6} className="shrink-0 text-ink/60" aria-hidden="true" />
@@ -120,10 +120,10 @@ export default function LandingPage() {
           <Link
             href="/setup"
             data-testid="setup-link"
-            className="mt-3 flex min-h-[54px] w-full items-center justify-between gap-3 rounded-[20px] border border-cream/15 bg-surface px-4 text-[14.5px] font-bold text-cream transition active:scale-[0.99]"
+            className="mt-3 flex min-h-[54px] w-full items-center justify-between gap-3 rounded-[14px] border border-cream/15 bg-surface px-4 text-[14.5px] font-bold text-cream transition active:scale-[0.99]"
           >
             <span className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-[11px] bg-ink text-coral">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-ink text-bronze">
                 <ShieldCheck size={17} strokeWidth={2.4} aria-hidden="true" />
               </span>
               Set up for my family
@@ -134,7 +134,7 @@ export default function LandingPage() {
           {error ? (
             <p
               role="alert"
-              className="mt-3 rounded-2xl border border-coral/40 bg-coral/10 px-4 py-3 text-[13px] font-semibold text-cream"
+              className="mt-3 rounded-2xl border border-bronze/45 bg-bronze/10 px-4 py-3 text-[13px] font-semibold text-cream"
             >
               {error}
             </p>
@@ -150,11 +150,11 @@ export default function LandingPage() {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-cream">
-              <Droplet size={12} fill="#FF5A36" className="text-coral" aria-hidden="true" />
+              <Droplet size={12} fill="#D9A066" className="text-bronze" aria-hidden="true" />
               Morning · 1 tablet
             </span>
             <div className="flex items-center gap-1.5" aria-hidden="true">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-coral text-ink">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-bronze text-ink">
                 <Sunrise size={16} strokeWidth={2.5} />
               </span>
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink/10 text-ink/35">
@@ -169,7 +169,7 @@ export default function LandingPage() {
           <div className="mt-3 rounded-[22px] bg-emerald p-2">
             <img
               src={assetUrl("/demo/strips/telma_40.png")}
-              alt="Telma 40 blister strip inside an emerald ring"
+              alt="Blister strip of tablets inside an emerald ring"
               className="aspect-[3/2] w-full rounded-[16px] object-cover"
             />
           </div>
@@ -183,7 +183,7 @@ export default function LandingPage() {
                 {[10, 20, 14, 24, 16, 9, 18].map((height, index) => (
                   <span
                     key={index}
-                    className="w-[3px] rounded-full bg-coral"
+                    className="w-[3px] rounded-full bg-bronze"
                     style={{ height: `${height}px` }}
                   />
                 ))}
@@ -215,9 +215,11 @@ export default function LandingPage() {
                     <span className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-ink text-cream">
                       <Icon size={18} strokeWidth={2.4} aria-hidden="true" />
                     </span>
-                    <span className="text-[11px] font-extrabold text-coral">{step.number}</span>
+                    <span className="font-display text-[12px] font-extrabold tracking-[-0.01em] text-bronze">
+                      {step.number}
+                    </span>
                   </div>
-                  <p className="mt-3 text-[13.5px] font-extrabold leading-tight text-cream">
+                  <p className="font-display mt-3 text-[14.5px] font-extrabold leading-tight tracking-[-0.015em] text-cream">
                     {step.title}
                   </p>
                   <p className="mt-1 text-[11px] leading-snug text-cream/50">{step.caption}</p>

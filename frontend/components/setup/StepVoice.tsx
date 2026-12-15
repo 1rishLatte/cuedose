@@ -328,7 +328,7 @@ export function StepVoice({
             )}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-extrabold leading-tight text-cream">
+            <p className="font-display text-[15px] font-extrabold leading-tight tracking-[-0.01em] text-cream">
               {eleven ? "ElevenLabs family voice ready" : "Local cue audio ready"}
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-cream/65">
@@ -344,12 +344,12 @@ export function StepVoice({
             onClick={() => previewVoice(clip)}
             data-testid="voice-preview-button"
             aria-label="Play morning voice preview"
-            className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-[16px] bg-ink px-3 text-[12.5px] font-extrabold text-cream transition active:scale-[0.98]"
+            className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-[12px] bg-ink px-3 text-[12.5px] font-extrabold text-cream transition active:scale-[0.98]"
           >
             {previewing ? (
-              <Volume2 size={17} strokeWidth={2.5} className="text-coral" aria-hidden="true" />
+              <Volume2 size={17} strokeWidth={2.5} className="text-bronze" aria-hidden="true" />
             ) : (
-              <Play size={16} strokeWidth={2.6} fill="currentColor" className="text-coral" aria-hidden="true" />
+              <Play size={16} strokeWidth={2.6} fill="currentColor" className="text-bronze" aria-hidden="true" />
             )}
             {previewing ? "Playing morning clip…" : "Preview morning clip"}
           </button>
@@ -405,7 +405,7 @@ export function StepVoice({
                 aria-pressed={selected}
                 data-testid={`language-${option.value}`}
                 className={[
-                  "flex min-h-[58px] flex-col items-center justify-center rounded-[18px] border px-2 py-2 transition active:scale-[0.97] disabled:opacity-60",
+                  "flex min-h-[58px] flex-col items-center justify-center rounded-[12px] border px-2 py-2 transition active:scale-[0.97] disabled:opacity-60",
                   selected
                     ? "border-cream bg-cream text-ink"
                     : "border-cream/12 bg-ink text-cream/70",
@@ -435,7 +435,7 @@ export function StepVoice({
               cy="76"
               r={RING_RADIUS}
               fill="none"
-              stroke="#FF5A36"
+              stroke="#D9A066"
               strokeWidth="6"
               strokeLinecap="round"
               strokeDasharray={RING_CIRCUMFERENCE}
@@ -451,7 +451,7 @@ export function StepVoice({
             aria-label={recording ? "Stop recording voice sample" : "Record a 30 second voice sample"}
             className={[
               "relative flex h-[112px] w-[112px] items-center justify-center rounded-full text-ink transition active:scale-95 disabled:opacity-70",
-              recording ? "bg-cream" : "bg-coral",
+              recording ? "bg-cream" : "bg-bronze",
             ].join(" ")}
           >
             {processing ? (
@@ -470,7 +470,7 @@ export function StepVoice({
               key={index}
               className={[
                 "w-[4px] rounded-full transition-[height] duration-75",
-                recording ? (index % 3 === 0 ? "bg-coral" : "bg-cream/70") : "bg-cream/20",
+                recording ? (index % 3 === 0 ? "bg-bronze" : "bg-cream/70") : "bg-cream/20",
               ].join(" ")}
               style={{ height: `${Math.round(recording ? height : IDLE_BARS[index])}px` }}
             />
@@ -495,9 +495,9 @@ export function StepVoice({
         onClick={() => void handleSampleVoice()}
         disabled={recording || processing}
         data-testid="use-sample-voice-button"
-        className="mt-3 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-[20px] border border-cream/15 bg-ink px-4 text-[14px] font-extrabold text-cream transition active:scale-[0.98] disabled:opacity-50"
+        className="mt-3 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-[14px] border border-cream/15 bg-ink px-4 text-[14px] font-extrabold text-cream transition active:scale-[0.98] disabled:opacity-50"
       >
-        <Sparkles size={17} strokeWidth={2.4} className="text-coral" aria-hidden="true" />
+        <Sparkles size={17} strokeWidth={2.4} className="text-bronze" aria-hidden="true" />
         Use Sample Voice
       </button>
 
@@ -505,7 +505,7 @@ export function StepVoice({
         <p
           role="alert"
           data-testid="voice-error"
-          className="mt-3 rounded-2xl border border-coral/40 bg-coral/10 px-3.5 py-3 text-[12.5px] font-semibold leading-relaxed text-cream"
+          className="mt-3 rounded-2xl border border-bronze/45 bg-bronze/10 px-3.5 py-3 text-[12.5px] font-semibold leading-relaxed text-cream"
         >
           {error}
         </p>
@@ -526,7 +526,7 @@ export function StepVoice({
         onClick={onBack}
         disabled={recording || processing}
         data-testid="voice-back-button"
-        className="mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[20px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-50"
+        className="mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[14px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-50"
       >
         <ArrowLeft size={18} strokeWidth={2.5} aria-hidden="true" />
         Back to strips

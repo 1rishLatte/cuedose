@@ -207,7 +207,7 @@ function PatientDoseScreen() {
                           setFocusIndex(index);
                         }}
                         className={[
-                          "h-16 w-16 overflow-hidden rounded-[20px] p-[3px] transition active:scale-95",
+                          "h-16 w-16 overflow-hidden rounded-[14px] p-[3px] transition active:scale-95",
                           selected ? "opacity-100" : "opacity-40",
                         ].join(" ")}
                         style={{ backgroundColor: med.ring_color || "#F3E7CC" }}
@@ -217,10 +217,10 @@ function PatientDoseScreen() {
                           <img
                             src={resolveMediaUrl(med.strip_url)}
                             alt=""
-                            className="h-full w-full rounded-[15px] bg-ink object-cover"
+                            className="h-full w-full rounded-[10px] bg-ink object-cover"
                           />
                         ) : (
-                          <span className="block h-full w-full rounded-[15px] bg-ink" />
+                          <span className="block h-full w-full rounded-[10px] bg-ink" />
                         )}
                       </button>
                     );
@@ -263,14 +263,14 @@ function PatientDoseScreen() {
             aria-pressed={playing}
             className={[
               "relative flex h-[78px] w-[78px] items-center justify-center rounded-full border bg-surface text-cream transition active:scale-95",
-              playing ? "border-coral" : "border-cream/15",
+              playing ? "border-bronze" : "border-cream/15",
             ].join(" ")}
           >
             <span
               aria-hidden="true"
               className={[
                 "cue-pulse-ring absolute -inset-2 rounded-full border-2",
-                playing ? "border-coral/70" : "border-cream/20",
+                playing ? "border-bronze/70" : "border-cream/20",
               ].join(" ")}
             />
             <Ear size={33} strokeWidth={2.2} aria-hidden="true" />

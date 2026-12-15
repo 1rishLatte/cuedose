@@ -57,22 +57,24 @@ class Settings:
         # at a persistent disk while seed fixture assets stay in the repo.
         data_dir_env = _clean(os.getenv("CUEDOSE_DATA_DIR"))
         data_dir = Path(data_dir_env) if data_dir_env else None
+        # Deterministic keyless mode for automated tests/CI even when backend/.env has live keys.
+        force_keyless = (os.getenv("CUEDOSE_KEYLESS") or "").strip().lower() in {"1", "true", "yes", "on"}
 
         settings = cls(
             static_dir=(data_dir / "static") if data_dir else BASE_DIR / "static",
             db_path=(data_dir / "cuedose.db") if data_dir else BASE_DIR / "cuedose.db",
-            gemini_api_key=_clean(os.getenv("GEMINI_API_KEY")),
+            gemini_api_key=None if force_keyless else _clean(os.getenv("GEMINI_API_KEY")),
             gemini_model=_clean(os.getenv("GEMINI_MODEL")) or "gemini-2.5-flash",
             gemini_endpoint=_clean(os.getenv("GEMINI_ENDPOINT"))
             or "https://generativelanguage.googleapis.com/v1beta",
             gemini_timeout_s=float(os.getenv("GEMINI_TIMEOUT_S", "30")),
             verify_timeout_s=float(os.getenv("VERIFY_TIMEOUT_S", "12")),
-            adaption_model_id=_clean(os.getenv("ADAPTION_MODEL_ID")),
-            adaption_api_key=_clean(os.getenv("ADAPTION_API_KEY")),
+            adaption_model_id=None if force_keyless else _clean(os.getenv("ADAPTION_MODEL_ID")),
+            adaption_api_key=None if force_keyless else _clean(os.getenv("ADAPTION_API_KEY")),
             adaption_api_base_url=_clean(os.getenv("ADAPTION_API_BASE_URL"))
             or "https://api.adaption.ai/v1",
             adaption_timeout_s=float(os.getenv("ADAPTION_TIMEOUT_S", "20")),
-            elevenlabs_api_key=_clean(os.getenv("ELEVENLABS_API_KEY")),
+            elevenlabs_api_key=None if force_keyless else _clean(os.getenv("ELEVENLABS_API_KEY")),
             elevenlabs_model_id=_clean(os.getenv("ELEVENLABS_MODEL_ID"))
             or "eleven_multilingual_v2",
             elevenlabs_base_url=_clean(os.getenv("ELEVENLABS_BASE_URL"))

@@ -32,6 +32,45 @@ test.describe("Landing + Quick Launch", () => {
     await expectZeroText(page);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("typography uses self-hosted Host Grotesk headers, DM Sans body and bronze accents", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.waitForSelector('[data-testid="quick-launch-button"]');
+    const info = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const h1 = document.querySelector("h1") as HTMLElement;
+      const display = document.querySelector(".font-display") as HTMLElement;
+      const accent = document.querySelector("h1 span") as HTMLElement;
+      return {
+        h1: getComputedStyle(h1).fontFamily,
+        body: getComputedStyle(document.body).fontFamily,
+        display: getComputedStyle(display).fontFamily,
+        accent: getComputedStyle(accent).color,
+        loadedFonts: [...document.fonts]
+          .filter((face) => face.status === "loaded")
+          .map((face) => face.family),
+      };
+    });
+    expect(info.h1.toLowerCase()).toContain("hostgrotesk");
+    expect(info.display.toLowerCase()).toContain("hostgrotesk");
+    expect(info.body.toLowerCase()).toContain("dmsans");
+    expect(info.h1).not.toBe(info.body);
+    expect(info.accent).toBe("rgb(217, 160, 102)"); // bronze #D9A066
+    expect(new Set(info.loadedFonts).size).toBeGreaterThanOrEqual(2);
+
+    // Self-hosted woff2 files are emitted by next/font/local (no runtime Google Fonts dependency).
+    const fontRequests: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().endsWith(".woff2")) fontRequests.push(req.url());
+    });
+    await page.reload();
+    await page.waitForSelector('[data-testid="quick-launch-button"]');
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => fontRequests.length).toBeGreaterThanOrEqual(2);
+    expect(fontRequests.every((url) => url.includes("/_next/static/media/"))).toBe(true);
+  });
 });
 
 test.describe("Zero-text patient experience", () => {
@@ -99,6 +138,46 @@ test.describe("Zero-text patient experience", () => {
     await expect(page.getByTestId("dose-card")).toHaveAttribute("data-med-id", "med-glycomet-gp1");
     await expectZeroText(page);
     expect(pageErrors).toEqual([]);
+  });
+
+  test("all three real pill-photo strips load (1080x720) and verify correctly end-to-end", async ({
+    page,
+    request,
+  }) => {
+    await seedBackend(request);
+    const cases = [
+      ["morning", "med-telma-40"],
+      ["noon", "med-dolo-650"],
+      ["night", "med-glycomet-gp1"],
+    ] as const;
+
+    for (const [slot, medId] of cases) {
+      await openPatientSlot(page, slot);
+      const stripImage = page.getByTestId("strip-ring").locator("img").first();
+      await expect(stripImage).toHaveAttribute("src", new RegExp(`/static/strips/${medId}\\.png`));
+      await expect
+        .poll(async () => stripImage.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+        .toBe(1080);
+      await expect
+        .poll(async () => stripImage.evaluate((img) => (img as HTMLImageElement).naturalHeight))
+        .toBe(720);
+
+      await page.getByTestId("open-camera-button").click();
+      await page.waitForSelector('[data-testid="verify-screen"][data-phase="ready"]');
+      await page.waitForFunction(() => {
+        const img = document.querySelector('[data-testid="viewfinder"] img') as HTMLImageElement | null;
+        return Boolean(img && img.complete && img.naturalWidth === 1080 && img.naturalHeight === 720);
+      });
+      await expectZeroText(page);
+
+      await page.getByTestId("viewfinder").click();
+      await page.waitForSelector('[data-testid="match-overlay"]');
+      await expectZeroText(page);
+      await page.waitForURL(new RegExp(`/patient/\\?slot=${slot}$`), { timeout: 9000 });
+      await page.waitForSelector('[data-testid="dose-card"]');
+      await expect(page.getByTestId("dose-card")).toHaveAttribute("data-med-id", medId);
+      await expectZeroText(page);
+    }
   });
 
   test("corner trigger simulates a mismatch with amber feedback and enlarged reference, then retry matches", async ({
@@ -307,7 +386,7 @@ test.describe("Caregiver setup flow", () => {
     for (let index = 0; index < 3; index += 1) {
       await page.getByTestId(`strip-file-input-${index}`).setInputFiles(STRIP_FILES[index]);
       // choose a ring and a chime (chime click also previews it)
-      await page.getByTestId(`ring-${index}-${["emerald", "coral", "amber"][index]}`).click();
+      await page.getByTestId(`ring-${index}-${["emerald", "bronze", "amber"][index]}`).click();
       await page.getByTestId(`chime-${index}-${["soft-bell", "bright-chime", "deep-gong"][index]}`).click();
       await page.getByTestId(`bind-strip-button-${index}`).click();
       await page.waitForSelector(`[data-testid="strip-bound-${index}"]`);
@@ -403,7 +482,7 @@ test.describe("Caregiver setup flow", () => {
 
     for (let index = 0; index < 3; index += 1) {
       await page.getByTestId(`strip-file-input-${index}`).setInputFiles(STRIP_FILES[index]);
-      await page.getByTestId(`ring-${index}-${["emerald", "coral", "amber"][index]}`).click();
+      await page.getByTestId(`ring-${index}-${["emerald", "bronze", "amber"][index]}`).click();
       await page.getByTestId(`bind-strip-button-${index}`).click();
       await page.waitForSelector(`[data-testid="strip-bound-${index}"]`, { timeout: 15000 });
     }

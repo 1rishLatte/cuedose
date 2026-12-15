@@ -1,10 +1,11 @@
 """Deterministic build-time asset generator.
 
-Creates (all flat colours, no gradients):
-  backend/seed_assets/strips/*.png        demo blister strips
-  backend/seed_assets/audio/{en,hi,ta}/*.mp3  pre-cached local cue MP3s
+Creates:
+  backend/seed_assets/strips/*.png        demo strips cropped from CC0 Wikimedia Commons pill photos
+                                          (sources + credits in backend/seed_assets/photos/)
+  backend/seed_assets/audio/{en,hi,ta}/*.mp3  pre-cached local cue MP3s (synthesised, no samples)
   frontend/public/demo/...                copies for the static PWA fallback
-  frontend/public/icons/*.png             PWA / home-screen icons
+  frontend/public/icons/*.png             flat PWA / home-screen icons (no gradients)
 
 Usage:  py -3.12 backend/scripts/generate_demo_assets.py
 """
@@ -23,13 +24,23 @@ ROOT_DIR = BACKEND_DIR.parent
 FRONTEND_PUBLIC = ROOT_DIR / "frontend" / "public"
 SEED_STRIPS = BACKEND_DIR / "seed_assets" / "strips"
 SEED_AUDIO = BACKEND_DIR / "seed_assets" / "audio"
+PHOTO_DIR = BACKEND_DIR / "seed_assets" / "photos"
+
+# (source photo, 3:2 crop box) — CC0 sources documented in photos/CREDITS.md
+PHOTO_STRIPS: dict[str, tuple[str, tuple[int, int, int, int]]] = {
+    "telma_40": ("pills_blister_mix.jpg", (350, 0, 950, 400)),
+    "dolo_650": ("brexpiprazole_blister.jpg", (40, 150, 610, 530)),
+    "glycomet_gp1": ("valaciclovir_blister.jpg", (25, 200, 885, 773)),
+}
 
 INK = "#18181A"
 SURFACE = "#222225"
 CREAM = "#F3E7CC"
 EMERALD = "#22C55E"
 AMBER = "#F59E0B"
-CORAL = "#FF5A36"
+CORAL = "#FF5A36"  # Dolo packaging artwork (strip photo) keeps its warm packaging colour
+BRONZE = "#C98B55"
+BRONZE_LIGHT = "#D9A066"
 
 
 def _font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -215,8 +226,8 @@ def generate_icons() -> None:
     s = scale
     # Flat Butter Cream disc for strong contrast on home screens.
     d.ellipse((58 * s, 58 * s, 454 * s, 454 * s), fill=CREAM)
-    # Coral droplet
-    _draw_droplet(d, 256 * s, 248 * s, 118 * s, CORAL)
+    # Bronze droplet (matches the app's bronze accent scheme)
+    _draw_droplet(d, 256 * s, 248 * s, 118 * s, BRONZE)
     # Cream check mark on the droplet
     d.line([(196 * s, 282 * s), (240 * s, 326 * s), (322 * s, 232 * s)], fill=CREAM, width=30 * s, joint="curve")
     # Emerald confirmation dot
@@ -234,19 +245,26 @@ def generate_icons() -> None:
 
 
 def generate_strips() -> None:
-    strips = {
-        "telma_40": _strip_telma(),
-        "dolo_650": _strip_dolo(),
-        "glycomet_gp1": _strip_glycomet(),
-    }
-    for name, image in strips.items():
+    """Crop real CC0 pill/blister photographs into 1080x720 demo strips."""
+    for name, (source_name, crop_box) in PHOTO_STRIPS.items():
+        source = PHOTO_DIR / source_name
+        if not source.is_file():
+            raise FileNotFoundError(
+                f"Missing photo source {source}. See {PHOTO_DIR / 'CREDITS.md'}"
+            )
+        image = (
+            Image.open(source)
+            .convert("RGB")
+            .crop(crop_box)
+            .resize((1080, 720), Image.Resampling.LANCZOS)
+        )
         for dest in (
             SEED_STRIPS / f"{name}.png",
             FRONTEND_PUBLIC / "demo" / "strips" / f"{name}.png",
         ):
             dest.parent.mkdir(parents=True, exist_ok=True)
             image.save(dest, format="PNG", optimize=True)
-        print(f"  strip {name}.png  ({image.size[0]}x{image.size[1]})")
+        print(f"  photo strip {name}.png  ({image.size[0]}x{image.size[1]}, source: {source_name})")
 
 
 def main() -> None:

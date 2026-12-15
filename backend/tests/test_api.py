@@ -9,6 +9,29 @@ from tests.conftest import bind_all_strips, parse_sample, seed_strip_bytes
 DEMO_IDS = ["med-telma-40", "med-dolo-650", "med-glycomet-gp1"]
 
 
+def test_seed_strips_are_real_distinct_photo_assets(client: TestClient) -> None:
+    """Demo strips are cropped CC0 pill photographs (not flat drawings) and stay distinguishable."""
+    import io
+
+    from PIL import Image
+
+    from services.strip_verifier import local_similarity
+
+    names = ["telma_40", "dolo_650", "glycomet_gp1"]
+    images = []
+    for name in names:
+        data = seed_strip_bytes(name)
+        # Photographic PNGs are substantially larger than the old flat-colour drawings.
+        assert len(data) > 300_000, f"{name} looks too small to be a real photo asset ({len(data)} bytes)"
+        image = Image.open(io.BytesIO(data)).convert("RGB")
+        assert image.size == (1080, 720)
+        images.append(image)
+    for i in range(len(images)):
+        for j in range(i + 1, len(images)):
+            score = local_similarity(images[i], images[j])
+            assert score < 0.75, f"{names[i]} vs {names[j]} similarity {score:.3f} is too close"
+
+
 def test_health_reports_explicit_keyless_fallbacks(client: TestClient) -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -192,7 +215,7 @@ def test_review_toggle_bind_voice_and_atomic_activate(client: TestClient) -> Non
     assert plan["medications"][1]["schedule"] == {"morning": 1.0, "noon": 0.0, "night": 1.0}
     assert plan["medications"][0]["ring_color"] == "#22C55E"
     assert plan["medications"][0]["chime_id"] == "soft-bell"
-    assert plan["medications"][1]["ring_color"] == "#FF5A36"
+    assert plan["medications"][1]["ring_color"] == "#C98B55"
     assert plan["medications"][1]["chime_id"] == "bright-chime"
     assert plan["voice_provider"] == "local_cue"
 

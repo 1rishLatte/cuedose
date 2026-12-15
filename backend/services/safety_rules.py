@@ -6,7 +6,7 @@ from typing import Any
 
 from schemas import AnalyzedMedication, RxAnalysis, RxExtraction
 
-RING_COLORS = ["#22C55E", "#FF5A36", "#F59E0B", "#F3E7CC"]
+RING_COLORS = ["#22C55E", "#C98B55", "#F59E0B", "#F3E7CC"]
 CHIME_IDS = ["soft-bell", "bright-chime", "deep-gong"]
 ALLOWED_CHIMES = tuple(CHIME_IDS)
 

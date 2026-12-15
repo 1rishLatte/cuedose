@@ -65,7 +65,10 @@ When you deploy the FastAPI backend and rebuild the PWA with `NEXT_PUBLIC_API_BA
 ## Visual system
 
 - Soft Black `#18181A` background, elevated `#222225` surfaces, Butter Cream `#F3E7CC` cards/typography
-- Semantic accents: Emerald `#22C55E` (correct strip), Amber `#F59E0B` (wrong strip), Coral `#FF5A36` (active diurnal sun / droplets)
+- **Bronze accent scheme** (replaced orange/coral brand accents): light bronze `#D9A066` for text/icons on dark surfaces, fill bronze `#C98B55` for dose droplets, strip rings and PWA icon, deep bronze `#8A5728` for bronze-on-Butter-Cream contrast. Semantic states keep Emerald `#22C55E` (correct strip) and Amber `#F59E0B` (wrong strip).
+- **Typography:** **Host Grotesk** (variable, 300–800) for headings, brand wordmark and display labels; **DM Sans** (variable, 100–1000) for body, controls and patient text. Both are self-hosted via `next/font/local` from `frontend/app/fonts/` (OFL licenses included) — no runtime Google Fonts requests, works offline and on static hosts. Native Tamil/Hindi labels fall back to system script fonts.
+- **Tighter modern-SaaS button radii:** rectangular buttons use 10–16px corners (primary CTAs 14px, menu rows 16px, pills/chimes 10–12px); only true icon discs (camera, ear, hamburger-slot tabs, ring swatches) stay circular.
+- **Real pill photography:** demo strips are cropped from CC0 Wikimedia Commons pill/blister photos (credits and crop boxes in `backend/seed_assets/photos/CREDITS.md`). They are illustrative stock photos, not the named Indian brands; caregiver setup replaces them with real photos of the patient's strips.
 - **Zero gradients** — enforced by a Playwright static scan across source and compiled CSS; all surfaces, glows/halos, overlays and artwork use flat fills, borders, rings, opacity and motion.
 - Mobile-only shell (`max-w-md mx-auto min-h-[100dvh]`), safe-area insets, ≥56px touch targets, thumb-zone camera button, Framer Motion spring transitions.
 
@@ -99,24 +102,25 @@ On `/patient` and `/patient/verify`, `document.body.innerText.trim()` is **alway
 │   │   ├── voice_scripts.py             # localized scripts + content hashing
 │   │   ├── voice_service.py             # Stage 4: ElevenLabs + cache + cue fallback
 │   │   └── strip_verifier.py            # closed-loop verification
-│   ├── scripts/generate_demo_assets.py  # strips, MP3 cues, PWA icons (flat colours)
-│   ├── seed_assets/                     # generated fixture strips/audio (committed)
-│   ├── tests/                           # pytest (43 tests; providers mocked, keyless paths live)
+│   ├── scripts/generate_demo_assets.py  # photo crops, MP3 cues, flat PWA icons
+│   ├── seed_assets/                     # fixture strips/audio + photos/ (CC0 sources + CREDITS.md)
+│   ├── tests/                           # pytest (44 tests; providers mocked, keyless paths live)
 │   ├── requirements.txt / .env.example / pytest.ini
 └── frontend/
     ├── app/                             # Next.js 14 App Router (static export)
+    │   ├── fonts/                       # self-hosted HostGrotesk + DMSans variable woff2 + OFL licenses
     │   ├── page.tsx                     # Text Mode landing hub + Quick Launch
     │   ├── setup/page.tsx               # 3-step caregiver setup
     │   └── patient/…                    # zero-text dose + verify routes
     ├── components/                      # BrandMark, providers, shell menu/guide, setup, patient
     ├── lib/                             # api + localEngine, audio, haptics, similarity, demoData
     ├── public/                          # manifest, sw.js, icons, demo strips/audio, .nojekyll
-    ├── tests/e2e/                       # Playwright: zero-text, flows, PWA, no-gradient scan
-    ├── playwright.config.ts
+    ├── tests/e2e/                       # Playwright: zero-text, flows, PWA, fonts, bronze & no-gradient scans
+    ├── playwright.config.ts             # runs backend with CUEDOSE_KEYLESS=1 so .env keys never affect E2E
     └── scripts/
         ├── serve-out.mjs                # local static preview server
         ├── deploy-pages.mjs             # builds + force-pushes static export to gh-pages
-        └── live-smoke.mjs               # 26-check live smoke test against the deployed URL
+        └── live-smoke.mjs               # 29-check live smoke test against the deployed URL
 ```
 
 ---
@@ -143,7 +147,7 @@ Base URL: `http://127.0.0.1:8000` locally (interactive docs at `/docs`).
 | Medicine | Shorthand | Decoded schedule | Meal | Ring / chime |
 |---|---|---|---|---|
 | Telma 40 (Telmisartan 40 mg) | `OD AC` | morning 1 | before food | emerald / soft bell |
-| Dolo 650 (Paracetamol 650 mg) | `0-1-0 PC` | noon 1 | after food | coral / bright chime |
+| Dolo 650 (Paracetamol 650 mg) | `0-1-0 PC` | noon 1 | after food | bronze / bright chime |
 | Glycomet GP 1 (Metformin 500 mg + Glimepiride 1 mg) | `0-0-1/2 WF` | night 0.5 | with food | amber / deep gong |
 
 Dose droplets support `0.5` (half-filled droplet), `1` and `2` (and sums such as `1.5`).
@@ -165,6 +169,7 @@ ELEVENLABS_MODEL_ID=eleven_multilingual_v2
 
 Notes:
 - **Adaption API contract:** because no Adaption credentials/docs were available, the adapter follows a documented-in-code JSON envelope (`POST {base}/models/{model_id}/infer` with `{model, task, output_schema, input}`). The request builder and response unwrapping live in `backend/services/adaption_analyzer.py`; adjust those two functions if your Adaption endpoint differs.
+- Automated tests force keyless mode (`CUEDOSE_KEYLESS=1` in `frontend/playwright.config.ts`, None keys in pytest fixtures) so live keys in `backend/.env` never make E2E non-deterministic or incur API calls. Normal backend runs still load and use `backend/.env` (verified: `{'extractor': True, 'analyzer': True, 'voice': True}`).
 - Gemini / ElevenLabs paths are mock-tested (HTTP payloads, clone-once, cache hits, invalidation, failure fallback). Live calls require real keys.
 - Keyless local fallback audio consists of pre-generated **cue clips**, not cloned speech. The voice provider field is explicit: `local_cue` vs `elevenlabs`.
 
@@ -213,8 +218,9 @@ npm run build
 npx playwright test
 ```
 
-- `pytest`: 43 tests covering contracts, pipeline order, partial Adaption fallback, rule edge cases, seed/reset, draft/publish atomicity, strip match/mismatch, mock ElevenLabs clone/cache/invalidation/failure, and mocked Gemini/Adaption HTTP payloads.
-- Playwright: 13 active tests (1 optional visual capture skipped unless `CAPTURE_SCREENSHOTS=1`) covering Quick Launch, zero-text across all states, both slot transitions and half-droplet, voice replay, camera → verify → match loop, corner-triggered mismatch → retry → match, two-way hamburger mode switch, zero-text menu/install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/icons/service worker, full 3-step setup with schedule toggle + strip binding + Sample Voice + publish, microphone recording with countdown ring + waveform (Chromium fake mic), full browser fallback when backend is unreachable, no-gradient scan, and exported asset completeness.
+- `pytest`: **44 passed** — contracts, pipeline order, partial Adaption fallback, rule edge cases, seed/reset, draft/publish atomicity, strip match/mismatch, real photo strip assets (1080×720, >300 KB, cross-photo similarity <0.75), mock ElevenLabs clone/cache/invalidation/failure, and mocked Gemini/Adaption HTTP payloads.
+- Playwright: **17 passed, 1 skipped** (optional visual capture, enabled with `CAPTURE_SCREENSHOTS=1`) — Quick Launch, zero-text across all states, all three real pill-photo strips loading (1080×720) and verifying end-to-end, half-droplet, voice replay, corner-triggered mismatch → retry → match, two-way hamburger mode switch, zero-text menu/install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/icons/service worker, full 3-step setup with schedule toggle + strip binding + Sample Voice + publish, microphone recording with countdown ring + waveform (Chromium fake mic), full browser fallback when backend is unreachable, **Host Grotesk/DM Sans typography + self-hosted font checks**, **bronze-only/no-coral token & compiled-CSS scan**, no-gradient scan, and exported asset completeness.
+- Live smoke: **29 checks passed** on both https://cuedose.vercel.app and https://1rishlatte.github.io/cuedose/ (includes live computed-font check, bronze accent color `rgb(217, 160, 102)`, and 1080×720 real pill-photo load check).
 
 ### Deploying (GitHub Pages + backend)
 

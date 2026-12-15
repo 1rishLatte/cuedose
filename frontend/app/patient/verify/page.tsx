@@ -489,7 +489,7 @@ function VerifyScreen() {
                   <CircleAlert size={25} strokeWidth={2.6} />
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-coral" />
+                  <span className="h-2 w-2 rounded-full bg-bronze" />
                   <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
                   <span className="h-2 w-2 rounded-full bg-cream/30" />
                 </span>

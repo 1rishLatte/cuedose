@@ -37,7 +37,7 @@ export interface RingOption {
 
 export const RING_PALETTE: RingOption[] = [
   { value: "#22C55E", label: "Emerald" },
-  { value: "#FF5A36", label: "Coral" },
+  { value: "#C98B55", label: "Bronze" },
   { value: "#F59E0B", label: "Amber" },
   { value: "#F3E7CC", label: "Butter" },
 ];
@@ -53,7 +53,7 @@ export const CHIMES: ChimeOption[] = [
   { id: "deep-gong", label: "Deep gong" },
 ];
 
-export const RING_ORDER = ["#22C55E", "#FF5A36", "#F59E0B", "#F3E7CC"];
+export const RING_ORDER = ["#22C55E", "#C98B55", "#F59E0B", "#F3E7CC"];
 export const CHIME_ORDER = ["soft-bell", "bright-chime", "deep-gong"] as const;
 
 export const LANGUAGE_OPTIONS: { value: VoiceLanguage; label: string; native: string }[] = [

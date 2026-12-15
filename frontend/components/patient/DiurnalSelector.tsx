@@ -48,7 +48,7 @@ export function DiurnalSelector({ value, onChange }: DiurnalSelectorProps) {
             }}
             className={[
               "flex h-14 w-14 items-center justify-center rounded-full transition-colors duration-200 active:scale-95",
-              selected ? "bg-cream text-coral" : "bg-transparent text-cream/40",
+              selected ? "bg-cream text-bronze-deep" : "bg-transparent text-cream/40",
             ].join(" ")}
           >
             <Icon size={26} strokeWidth={2.4} aria-hidden="true" />

@@ -188,7 +188,7 @@ export function StepRx({
             onClick={() => cameraRef.current?.click()}
             disabled={parsing}
             data-testid="rx-camera-button"
-            className="flex min-h-[56px] items-center justify-center gap-2 rounded-[20px] bg-cream px-3 text-[14px] font-extrabold text-ink transition active:scale-[0.98] disabled:opacity-60"
+            className="flex min-h-[56px] items-center justify-center gap-2 rounded-[14px] bg-cream px-3 text-[14px] font-extrabold text-ink transition active:scale-[0.98] disabled:opacity-60"
           >
             <Camera size={18} strokeWidth={2.5} aria-hidden="true" />
             Take photo
@@ -198,7 +198,7 @@ export function StepRx({
             onClick={() => uploadRef.current?.click()}
             disabled={parsing}
             data-testid="rx-upload-button"
-            className="flex min-h-[56px] items-center justify-center gap-2 rounded-[20px] border border-cream/15 bg-ink px-3 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-60"
+            className="flex min-h-[56px] items-center justify-center gap-2 rounded-[14px] border border-cream/15 bg-ink px-3 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-60"
           >
             <ImageIcon size={18} strokeWidth={2.4} aria-hidden="true" />
             Upload photo
@@ -216,12 +216,12 @@ export function StepRx({
           onClick={() => void runParse(null)}
           disabled={parsing}
           data-testid="use-sample-rx-button"
-          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[20px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-60"
+          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[14px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-60"
         >
           {parsing ? (
             <Loader2 size={18} strokeWidth={2.4} className="cue-spin" aria-hidden="true" />
           ) : (
-            <Sparkles size={18} strokeWidth={2.3} className="text-coral" aria-hidden="true" />
+            <Sparkles size={18} strokeWidth={2.3} className="text-bronze" aria-hidden="true" />
           )}
           {parsing ? "Decoding shorthand…" : "Use sample prescription"}
         </button>
@@ -232,7 +232,7 @@ export function StepRx({
         {error ? (
           <p
             role="alert"
-            className="mt-4 rounded-2xl border border-coral/40 bg-coral/10 px-4 py-3 text-[13px] font-semibold leading-relaxed text-cream"
+            className="mt-4 rounded-2xl border border-bronze/45 bg-bronze/10 px-4 py-3 text-[13px] font-semibold leading-relaxed text-cream"
           >
             {error}
           </p>
@@ -270,7 +270,7 @@ export function StepRx({
           type="button"
           onClick={handleReset}
           data-testid="rx-rescan-button"
-          className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-cream/15 bg-ink px-3 text-[12px] font-bold text-cream/80 active:scale-95"
+          className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[12px] border border-cream/15 bg-ink px-3 text-[12px] font-bold text-cream/80 active:scale-95"
         >
           <RotateCcw size={14} strokeWidth={2.4} aria-hidden="true" />
           Rescan
@@ -362,7 +362,7 @@ export function StepRx({
                       aria-label={`${SLOT_LABELS[slot]} dose for ${med.name}`}
                       data-testid={`slot-${index}-${slot}`}
                       className={[
-                        "flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-[17px] border px-2 py-2 transition active:scale-[0.97] disabled:opacity-60",
+                        "flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-[12px] border px-2 py-2 transition active:scale-[0.97] disabled:opacity-60",
                         active
                           ? "border-cream bg-cream text-ink"
                           : "border-cream/12 bg-surface text-cream/45",
@@ -411,7 +411,7 @@ export function StepRx({
         onClick={onContinue}
         disabled={hasUnresolved || busyMedId !== null}
         data-testid="rx-continue-button"
-        className="mt-4 flex min-h-[58px] w-full items-center justify-center gap-2 rounded-[20px] bg-cream px-4 text-[15px] font-extrabold text-ink transition active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-4 flex min-h-[58px] w-full items-center justify-center gap-2 rounded-[14px] bg-cream px-4 text-[15px] font-extrabold text-ink transition active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
       >
         Continue to strips
         <ArrowRight size={19} strokeWidth={2.6} aria-hidden="true" />

@@ -47,6 +47,54 @@ test.describe("Static quality gates", () => {
     }
   });
 
+  test("bronze accent only: no orange/coral tokens or raw coral hex left in UI code or compiled CSS", async () => {
+    const root = process.cwd();
+    const files = [
+      ...walk(path.join(root, "app"), [".ts", ".tsx", ".css"]),
+      ...walk(path.join(root, "components"), [".ts", ".tsx", ".css"]),
+      ...walk(path.join(root, "lib"), [".ts", ".tsx"]),
+      path.join(root, "tailwind.config.ts"),
+    ];
+    const patterns = [
+      /#FF5A36/i,
+      /\b(?:text|bg|border|ring|fill|stroke|shadow|outline|accent|caret|decoration|from|via|to)-coral\b/,
+    ];
+    const violations: string[] = [];
+    for (const file of files) {
+      const content = fs.readFileSync(file, "utf8");
+      for (const pattern of patterns) {
+        if (pattern.test(content)) violations.push(`${path.relative(root, file)} :: ${pattern}`);
+      }
+    }
+    expect(violations).toEqual([]);
+    const tailwind = fs.readFileSync(path.join(root, "tailwind.config.ts"), "utf8");
+    expect(tailwind).toContain("#D9A066");
+    expect(tailwind).toContain("#8A5728");
+    expect(tailwind).toContain("#C98B55");
+
+    const cssDir = path.join(root, "out", "_next", "static", "css");
+    const cssFiles = walk(cssDir, [".css"]);
+    const css = cssFiles.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+    expect(css.toLowerCase()).not.toContain("coral");
+    expect(css.toLowerCase()).not.toContain("#ff5a36");
+    expect(css.toLowerCase()).toContain("#d9a066");
+  });
+
+  test("exported static site includes self-hosted Host Grotesk and DM Sans fonts without external font URLs", async () => {
+    const root = process.cwd();
+    const mediaDir = path.join(root, "out", "_next", "static", "media");
+    const fonts = fs.existsSync(mediaDir) ? walk(mediaDir, [".woff2"]) : [];
+    expect(fonts.length).toBeGreaterThanOrEqual(2);
+    const cssDir = path.join(root, "out", "_next", "static", "css");
+    const css = walk(cssDir, [".css"])
+      .map((file) => fs.readFileSync(file, "utf8"))
+      .join("\n");
+    expect(css.toLowerCase()).toContain("hostgrotesk");
+    expect(css.toLowerCase()).toContain("dmsans");
+    expect(css).not.toContain("fonts.googleapis.com");
+    expect(css).not.toContain("fonts.gstatic.com");
+  });
+
   test("exported static site has all routes and required demo assets", async () => {
     const out = path.join(process.cwd(), "out");
     for (const rel of [

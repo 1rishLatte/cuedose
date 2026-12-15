@@ -78,7 +78,7 @@ export function InstallGuide() {
               onClick={closeGuide}
               aria-label="Close install guide"
               data-testid="close-install-guide"
-              className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border border-cream/10 bg-ink text-cream/80 active:scale-95"
+              className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-[12px] border border-cream/10 bg-ink text-cream/80 active:scale-95"
             >
               <X size={20} strokeWidth={2.5} aria-hidden="true" />
             </button>

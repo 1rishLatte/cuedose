@@ -59,7 +59,7 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
       aria-haspopup="dialog"
       data-testid="app-menu-button"
       className={[
-        "pointer-events-auto flex h-14 w-14 shrink-0 items-center justify-center rounded-[20px] border text-cream transition active:scale-95",
+        "pointer-events-auto flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] border text-cream transition active:scale-95",
         zero
           ? "border-cream/25 bg-ink shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
           : "border-cream/15 bg-surface",
@@ -110,7 +110,7 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                   onClick={close}
                   aria-label="Close menu"
                   data-testid="close-menu-button"
-                  className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border border-cream/10 bg-ink text-cream/75 active:scale-95"
+                  className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-[12px] border border-cream/10 bg-ink text-cream/75 active:scale-95"
                 >
                   <X size={20} strokeWidth={2.5} aria-hidden="true" />
                 </button>
@@ -120,7 +120,7 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                     onClick={handleModeSwitch}
                     aria-label="Switch to text mode"
                     data-testid="switch-to-text-button"
-                    className="flex min-h-[72px] w-full items-center justify-center rounded-[24px] bg-cream text-ink transition active:scale-[0.985]"
+                    className="flex min-h-[72px] w-full items-center justify-center rounded-[16px] bg-cream text-ink transition active:scale-[0.985]"
                   >
                     <TextCursorInput size={30} strokeWidth={2.4} aria-hidden="true" />
                   </button>
@@ -130,7 +130,7 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                     aria-label={installed ? "App installed" : "Add to Home Screen"}
                     data-testid="install-app-button"
                     disabled={installed}
-                    className="flex min-h-[72px] w-full items-center justify-center rounded-[24px] border border-cream/15 bg-ink text-cream transition active:scale-[0.985] disabled:opacity-50"
+                    className="flex min-h-[72px] w-full items-center justify-center rounded-[16px] border border-cream/15 bg-ink text-cream transition active:scale-[0.985] disabled:opacity-50"
                   >
                     {installed ? (
                       <Check size={30} strokeWidth={2.8} aria-hidden="true" />
@@ -151,7 +151,7 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                     onClick={close}
                     aria-label="Close menu"
                     data-testid="close-menu-button"
-                    className="flex h-11 w-11 items-center justify-center rounded-full border border-cream/10 bg-ink text-cream/75 active:scale-95"
+                    className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-cream/10 bg-ink text-cream/75 active:scale-95"
                   >
                     <X size={20} strokeWidth={2.5} aria-hidden="true" />
                   </button>
@@ -162,13 +162,13 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                     type="button"
                     onClick={handleModeSwitch}
                     data-testid="mode-switch-button"
-                    className="flex min-h-[72px] w-full items-center gap-4 rounded-[24px] bg-cream px-4 py-3 text-left text-ink transition active:scale-[0.985]"
+                    className="flex min-h-[72px] w-full items-center gap-4 rounded-[16px] bg-cream px-4 py-3 text-left text-ink transition active:scale-[0.985]"
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] bg-ink text-cream">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-ink text-cream">
                       <EyeOff size={23} strokeWidth={2.4} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[16px] font-extrabold leading-tight">
+                      <span className="font-display block text-[16.5px] font-extrabold leading-tight tracking-[-0.01em]">
                         Switch to Zero-Text Mode
                       </span>
                       <span className="mt-0.5 block text-[12.5px] font-medium leading-snug text-ink/65">
@@ -184,11 +184,11 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                     aria-disabled={installed}
                     data-testid="install-app-button"
                     className={[
-                      "flex min-h-[72px] w-full items-center gap-4 rounded-[24px] border border-cream/15 bg-ink px-4 py-3 text-left text-cream transition active:scale-[0.985]",
+                      "flex min-h-[72px] w-full items-center gap-4 rounded-[16px] border border-cream/15 bg-ink px-4 py-3 text-left text-cream transition active:scale-[0.985]",
                       installed ? "opacity-70" : "",
                     ].join(" ")}
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] border border-cream/10 bg-surface text-cream">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] border border-cream/10 bg-surface text-cream">
                       {installed ? (
                         <Check size={23} strokeWidth={2.8} aria-hidden="true" />
                       ) : (
@@ -196,7 +196,7 @@ export function AppMenu({ variant, placement = "inline" }: AppMenuProps) {
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[16px] font-extrabold leading-tight">
+                      <span className="font-display block text-[16.5px] font-extrabold leading-tight tracking-[-0.01em]">
                         {installed ? "App installed" : "Add to Home Screen"}
                       </span>
                       <span className="mt-0.5 block text-[12.5px] font-medium leading-snug text-cream/55">

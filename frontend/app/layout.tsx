@@ -1,8 +1,30 @@
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { Providers } from "@/components/providers";
 import { InstallGuide } from "@/components/shell/InstallGuide";
 import "./globals.css";
+
+// Self-hosted variable fonts (no runtime Google Fonts request; works offline / on Pages & Vercel).
+const hostGrotesk = localFont({
+  src: "./fonts/HostGrotesk-Variable.woff2",
+  variable: "--font-host-grotesk",
+  weight: "300 800",
+  style: "normal",
+  display: "swap",
+  preload: true,
+  fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
+});
+
+const dmSans = localFont({
+  src: "./fonts/DMSans-Variable.woff2",
+  variable: "--font-dm-sans",
+  weight: "100 1000",
+  style: "normal",
+  display: "swap",
+  preload: true,
+  fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
+});
 
 const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
 
@@ -40,7 +62,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <meta name="mobile-web-app-capable" content="yes" />
       </head>
-      <body className="bg-ink font-sans text-cream antialiased">
+      <body
+        className={`${hostGrotesk.variable} ${dmSans.variable} bg-ink font-sans text-cream antialiased`}
+      >
         <Providers>
           <div className="relative mx-auto min-h-[100dvh] w-full max-w-md overflow-x-hidden bg-ink">
             {children}
