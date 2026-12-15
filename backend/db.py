@@ -88,9 +88,25 @@ CREATE TABLE IF NOT EXISTS verification_log (
     provider TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS handoff_tokens (
+    token_hash TEXT PRIMARY KEY,
+    prescription_id TEXT NOT NULL REFERENCES prescriptions(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_handoff_prescription ON handoff_tokens(prescription_id);
 """
 
-TABLES = ("verification_log", "voice_runs", "medications", "rx_lines", "prescriptions")
+TABLES = (
+    "handoff_tokens",
+    "verification_log",
+    "voice_runs",
+    "medications",
+    "rx_lines",
+    "prescriptions",
+)
 
 
 def utcnow() -> str:

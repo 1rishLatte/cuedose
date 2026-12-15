@@ -75,6 +75,12 @@ export interface VerifyStripResult {
   expected_medication_id: string;
 }
 
+export interface HandoffCreateResult {
+  token: string;
+  expires_at: string;
+  expires_in_seconds: number;
+}
+
 export interface StripBindResult {
   medication_id: string;
   strip_url: string;

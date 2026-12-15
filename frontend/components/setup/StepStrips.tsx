@@ -111,11 +111,12 @@ export function StepStrips({ meds, source, onBound, onBack, onContinue }: StepSt
     updateBinding(med.id, { busy: true, error: null });
     try {
       const result = await bindStrip(med.id, file, binding.ring, binding.chime, source);
-      if (binding.preview) URL.revokeObjectURL(binding.preview);
+      // Keep the local object URL visible after binding so the UI reacts instantly even
+      // while a serverless backend is persisting media to Blob storage.
       updateBinding(med.id, {
         busy: false,
         file: null,
-        preview: null,
+        preview: binding.preview,
         ring: result.ring_color,
         chime: toChimeId(result.chime_id),
         error: null,

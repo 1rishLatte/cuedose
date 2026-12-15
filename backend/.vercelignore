@@ -1,0 +1,14 @@
+.venv
+__pycache__
+**/__pycache__
+.pytest_cache
+tests
+scripts
+static
+seed_assets/photos
+cuedose.db
+cuedose.db-*
+.env
+.env.*
+.vercel
+.env.local

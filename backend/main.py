@@ -6,14 +6,20 @@ GEMINI_API_KEY / ADAPTION_MODEL_ID+ADAPTION_API_KEY / ELEVENLABS_API_KEY in
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import io
+import logging
 import re
+import secrets
 import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -23,6 +29,8 @@ from schemas import (
     ActivateRequest,
     AnalysisMeta,
     AudioUrls,
+    HandoffCreateRequest,
+    HandoffCreateResponse,
     HealthResponse,
     MedicationPatch,
     PlanMedicationOut,
@@ -33,6 +41,8 @@ from schemas import (
     VerifyStripResponse,
     VoiceCloneResponse,
 )
+from services.blob_sync import BlobMirror
+from services.gemini_extractor import ExtractionError
 from services.rx_parser import RxPipeline, new_prescription_id, save_draft
 from services.safety_rules import ALLOWED_CHIMES, build_safety_warning
 from services.strip_verifier import StripVerificationError, StripVerifier
@@ -46,6 +56,9 @@ HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 DEMO_PRESCRIPTION_ID = "demo-rx-001"
 DEMO_MED_IDS = ["med-telma-40", "med-dolo-650", "med-glycomet-gp1"]
 DEMO_STRIP_KEYS = ["telma_40", "dolo_650", "glycomet_gp1"]
+HANDOFF_TTL_HOURS = 24
+
+logger = logging.getLogger("cuedose")
 
 
 def _error(status_code: int, code: str, message: str, **extra: Any) -> HTTPException:
@@ -136,6 +149,69 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.voice_service = voice_service
     app.state.verifier = verifier
 
+    # Vercel serverless persistence: mirror SQLite + runtime static media to Vercel Blob.
+    # Local/Docker/tests have no BLOB_READ_WRITE_TOKEN, so this block is not registered.
+    if settings.blob_sync_enabled:
+        blob_mirror = BlobMirror(settings)
+        app.state.blob_mirror = blob_mirror
+
+        async def _refresh_with_retry(include_static: bool = False) -> bool:
+            for attempt in range(2):
+                try:
+                    await blob_mirror.refresh_from_remote(include_static=include_static)
+                    return True
+                except Exception:
+                    logger.exception("blob_refresh_failed attempt=%s", attempt + 1)
+                    if attempt == 0:
+                        await asyncio.sleep(0.25)
+            return False
+
+        def _storage_unavailable() -> JSONResponse:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": {
+                        "code": "storage_unavailable",
+                        "message": "Care storage is temporarily unavailable. Please try again.",
+                    }
+                },
+            )
+
+        @app.middleware("http")
+        async def blob_persistence_middleware(request, call_next):
+            path = request.url.path
+            if request.method == "OPTIONS":
+                return await call_next(request)
+            if path.startswith("/static/"):
+                if request.method in ("GET", "HEAD"):
+                    if not await _refresh_with_retry(include_static=True):
+                        return _storage_unavailable()
+                return await call_next(request)
+            if not path.startswith("/api/"):
+                return await call_next(request)
+            # Verification needs reference strip files; seed/reset needs complete static
+            # knowledge so stale demo media can be removed. Other API calls only hydrate DB.
+            needs_static = (
+                path == "/api/verify/strip"
+                or path == "/api/demo/seed-or-reset"
+            )
+            if request.method in ("GET", "HEAD"):
+                if not await _refresh_with_retry(include_static=needs_static):
+                    return _storage_unavailable()
+                return await call_next(request)
+
+            # Serialize mutating requests so the DB + media snapshot stays consistent.
+            async with blob_mirror.write_lock:
+                # Never proceed with an empty/stale DB if remote hydration failed.
+                if not await _refresh_with_retry(include_static=needs_static):
+                    return _storage_unavailable()
+                response = await call_next(request)
+                try:
+                    await blob_mirror.persist_to_remote()
+                except Exception:
+                    logger.exception("blob_persist_failed")
+                return response
+
     origins = ["*"] if settings.cors_origins.strip() == "*" else [
         origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()
     ]
@@ -173,15 +249,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 (db.utcnow(), DEMO_PRESCRIPTION_ID),
             )
 
-        # Ready local cue clips for every supported language; English is published.
-        for language in LANGUAGES:
-            try:
-                await voice_service.clone_and_synthesize(
-                    DEMO_PRESCRIPTION_ID, language, use_sample=True, allow_reuse_run=False
-                )
-            except VoiceError as exc:
-                raise _error(exc.status_code, exc.code, str(exc)) from exc
+        # Copy the committed spoken ElevenLabs demo clips for every language; English is
+        # published. No live TTS/cloning calls happen during seed/reset.
         try:
+            voice_service.seed_pregenerated_audio(DEMO_PRESCRIPTION_ID)
             await voice_service.ensure_audio(DEMO_PRESCRIPTION_ID, "en")
         except VoiceError as exc:
             raise _error(exc.status_code, exc.code, str(exc)) from exc
@@ -193,7 +264,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return HealthResponse(providers=settings.capabilities()).model_dump()
 
     @app.post("/api/rx/parse", response_model=RxParseResponse)
-    async def rx_parse(file: UploadFile | None = File(default=None)) -> dict[str, Any]:
+    async def rx_parse(
+        file: UploadFile | None = File(default=None),
+        use_sample: bool = Form(False),
+    ) -> dict[str, Any]:
+        prescription_id = new_prescription_id()
+        if use_sample:
+            # Deterministic sample prescription (fixture extraction + rules) — never calls
+            # Gemini/Adaption, so it is fast and works even when live keys are configured.
+            outcome = pipeline.sample_outcome(prescription_id)
+            save_draft(settings.db_path, outcome)
+            return _rx_response(settings, prescription_id)
+
         image_bytes: bytes | None = None
         mime_type: str | None = None
         if file is not None:
@@ -204,8 +286,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         elif settings.gemini_configured:
             raise _error(422, "file_required", "A prescription image is required when Gemini is configured.")
 
-        prescription_id = new_prescription_id()
-        outcome = await pipeline.parse(image_bytes, mime_type, prescription_id)
+        try:
+            outcome = await pipeline.parse(image_bytes, mime_type, prescription_id)
+        except ExtractionError as exc:
+            logger.warning("rx_extraction_failed: %s", str(exc)[:300])
+            raise _error(
+                422,
+                "rx_extraction_failed",
+                "Could not read this prescription photo. Retake it in good light with the full Rx visible, or use the sample prescription.",
+            ) from exc
         save_draft(settings.db_path, outcome)
         return _rx_response(settings, prescription_id)
 
@@ -385,8 +474,92 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return _plan_response(settings, prescription["id"])
 
+    @app.post("/api/handoff/create", response_model=HandoffCreateResponse)
+    async def create_handoff(payload: HandoffCreateRequest) -> dict[str, Any]:
+        prescription = db.get_prescription(settings.db_path, payload.prescription_id)
+        if prescription is None:
+            raise _error(404, "not_found", "Prescription not found.")
+        if prescription["status"] != "published":
+            raise _error(
+                409,
+                "not_published",
+                "Publish the care plan before creating a phone hand-off.",
+            )
+        if not prescription.get("audio_key") or not prescription.get("audio_urls_json"):
+            raise _error(409, "audio_not_ready", "Voice audio must be ready before hand-off.")
+
+        token = secrets.token_urlsafe(24)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(hours=HANDOFF_TTL_HOURS)
+        now_iso = now.isoformat(timespec="seconds")
+        expires_iso = expires.isoformat(timespec="seconds")
+        with db.connection(settings.db_path) as conn:
+            conn.execute("DELETE FROM handoff_tokens WHERE expires_at <= ?", (now_iso,))
+            conn.execute(
+                """
+                INSERT INTO handoff_tokens (token_hash, prescription_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (token_hash, prescription["id"], now_iso, expires_iso),
+            )
+        return HandoffCreateResponse(
+            token=token,
+            expires_at=expires_iso,
+            expires_in_seconds=HANDOFF_TTL_HOURS * 3600,
+        ).model_dump()
+
     @app.get("/api/plan/current", response_model=PlanResponse)
-    async def plan_current() -> dict[str, Any]:
+    async def plan_current(handoff: str | None = None) -> dict[str, Any]:
+        if handoff is not None:
+            token_hash = hashlib.sha256(handoff.encode("utf-8")).hexdigest()
+            with db.connection(settings.db_path) as conn:
+                row = conn.execute(
+                    "SELECT * FROM handoff_tokens WHERE token_hash = ?", (token_hash,)
+                ).fetchone()
+            if row is None:
+                raise _error(
+                    401,
+                    "invalid_handoff",
+                    "This hand-off link is invalid. Ask your caregiver for a new QR code.",
+                )
+            if row["revoked_at"]:
+                raise _error(
+                    410,
+                    "handoff_revoked",
+                    "This hand-off link was revoked. Ask your caregiver for a new QR code.",
+                )
+            try:
+                expires_at = datetime.fromisoformat(row["expires_at"])
+            except (TypeError, ValueError) as exc:
+                raise _error(
+                    410,
+                    "handoff_expired",
+                    "This hand-off link is no longer valid. Ask your caregiver for a new QR code.",
+                ) from exc
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            if expires_at <= datetime.now(timezone.utc):
+                raise _error(
+                    410,
+                    "handoff_expired",
+                    "This hand-off link has expired. Ask your caregiver for a new QR code.",
+                )
+            prescription = db.get_prescription(settings.db_path, row["prescription_id"])
+            if prescription is None:
+                raise _error(
+                    410,
+                    "handoff_plan_missing",
+                    "This care plan is no longer available. Ask your caregiver for a new QR code.",
+                )
+            if prescription["status"] != "published":
+                raise _error(
+                    410,
+                    "handoff_plan_archived",
+                    "This care plan was replaced. Ask your caregiver for a new QR code.",
+                )
+            return _plan_response(settings, prescription["id"])
+
         prescription = db.get_published(settings.db_path)
         if prescription is None:
             raise _error(404, "no_published_plan", "No published plan yet. Run Quick Launch or finish setup.")

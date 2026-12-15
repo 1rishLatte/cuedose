@@ -77,12 +77,14 @@ class RxPipeline:
             try:
                 extraction = await self.extractor.extract(image_bytes or b"", mime_type)
                 extractor_name = "gemini"
-                extractor_model = getattr(self.extractor, "model", self.settings.gemini_model)
+                extractor_model = (
+                    getattr(self.extractor, "active_model", None)
+                    or getattr(self.extractor, "model", self.settings.gemini_model)
+                )
             except ExtractionError as exc:
-                extraction = self.fixture.extract()
-                extractor_name = "sample_fixture"
-                extractor_model = self.fixture.model
-                reasons.append(f"gemini_fallback: {exc}")
+                # Never substitute demo medicines for a real prescription photo. Returning the
+                # sample fixture here would silently show the wrong drugs when vision fails.
+                raise ExtractionError(str(exc)) from exc
         else:
             extraction = self.fixture.extract()
             extractor_name = "sample_fixture"

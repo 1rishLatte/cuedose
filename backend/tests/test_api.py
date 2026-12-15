@@ -32,6 +32,98 @@ def test_seed_strips_are_real_distinct_photo_assets(client: TestClient) -> None:
             assert score < 0.75, f"{names[i]} vs {names[j]} similarity {score:.3f} is too close"
 
 
+def test_handoff_tokens_enable_patient_phone_access_and_expire_cleanly(client: TestClient, settings) -> None:
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+
+    seed = client.post("/api/demo/seed-or-reset")
+    assert seed.status_code == 200
+
+    created = client.post("/api/handoff/create", json={"prescription_id": "demo-rx-001"})
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert len(body["token"]) >= 24
+    assert body["expires_in_seconds"] == 86400
+    token = body["token"]
+
+    # Only a hash is stored, never the raw hand-off token.
+    with db.connection(settings.db_path) as conn:
+        raw_rows = conn.execute("SELECT token_hash FROM handoff_tokens").fetchall()
+    stored_hashes = {row["token_hash"] for row in raw_rows}
+    assert hashlib.sha256(token.encode("utf-8")).hexdigest() in stored_hashes
+    assert token not in stored_hashes
+
+    # A second device can fetch the published plan using the hand-off token.
+    fetched = client.get("/api/plan/current", params={"handoff": token})
+    assert fetched.status_code == 200, fetched.text
+    plan = fetched.json()
+    assert plan["prescription_id"] == "demo-rx-001"
+    assert plan["medications"][0]["strip_url"].startswith("/static/strips/")
+    assert client.get(plan["medications"][0]["strip_url"]).status_code == 200
+    assert client.get(plan["audio_urls"]["morning"]).status_code == 200
+
+    # Invalid / blank tokens are rejected.
+    for bad in ("definitely-not-a-token", ""):
+        rejected = client.get("/api/plan/current", params={"handoff": bad})
+        assert rejected.status_code == 401
+        assert rejected.json()["detail"]["code"] == "invalid_handoff"
+
+    # Expired and revoked tokens return explicit 410 codes.
+    now = datetime.now(timezone.utc)
+    expired_token = "expired-handoff-token"
+    revoked_token = "revoked-handoff-token"
+    with db.connection(settings.db_path) as conn:
+        conn.execute(
+            "INSERT INTO handoff_tokens (token_hash, prescription_id, created_at, expires_at) VALUES (?, 'demo-rx-001', ?, ?)",
+            (
+                hashlib.sha256(expired_token.encode()).hexdigest(),
+                (now - timedelta(hours=2)).isoformat(timespec="seconds"),
+                (now - timedelta(hours=1)).isoformat(timespec="seconds"),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO handoff_tokens (token_hash, prescription_id, created_at, expires_at, revoked_at) VALUES (?, 'demo-rx-001', ?, ?, ?)",
+            (
+                hashlib.sha256(revoked_token.encode()).hexdigest(),
+                now.isoformat(timespec="seconds"),
+                (now + timedelta(hours=24)).isoformat(timespec="seconds"),
+                now.isoformat(timespec="seconds"),
+            ),
+        )
+    expired = client.get("/api/plan/current", params={"handoff": expired_token})
+    assert expired.status_code == 410 and expired.json()["detail"]["code"] == "handoff_expired"
+    revoked = client.get("/api/plan/current", params={"handoff": revoked_token})
+    assert revoked.status_code == 410 and revoked.json()["detail"]["code"] == "handoff_revoked"
+
+    # Drafts cannot be handed off until published.
+    parsed = parse_sample(client)
+    draft_id = parsed["prescription_id"]
+    draft_handoff = client.post("/api/handoff/create", json={"prescription_id": draft_id})
+    assert draft_handoff.status_code == 409
+    assert draft_handoff.json()["detail"]["code"] == "not_published"
+
+    # Publishing the new plan invalidates tokens for the archived plan;
+    # a fresh token works for the newly published plan.
+    bind_all_strips(client, parsed["medications"])
+    assert client.post("/api/plan/activate", json={"prescription_id": draft_id}).status_code == 200
+    archived = client.get("/api/plan/current", params={"handoff": token})
+    assert archived.status_code == 410
+    assert archived.json()["detail"]["code"] == "handoff_plan_archived"
+
+    new_created = client.post("/api/handoff/create", json={"prescription_id": draft_id})
+    assert new_created.status_code == 200, new_created.text
+    new_token = new_created.json()["token"]
+    new_plan = client.get("/api/plan/current", params={"handoff": new_token})
+    assert new_plan.status_code == 200
+    assert new_plan.json()["prescription_id"] == draft_id
+
+    # Reset clears hand-off tokens too.
+    client.post("/api/demo/seed-or-reset")
+    cleared = client.get("/api/plan/current", params={"handoff": new_token})
+    assert cleared.status_code == 401
+    assert cleared.json()["detail"]["code"] == "invalid_handoff"
+
+
 def test_health_reports_explicit_keyless_fallbacks(client: TestClient) -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -133,6 +225,57 @@ def test_parse_without_file_is_allowed_in_keyless_mode(client: TestClient) -> No
     response = client.post("/api/rx/parse")
     assert response.status_code == 200
     assert len(response.json()["medications"]) == 3
+
+
+def test_configured_gemini_failure_returns_clear_error_not_sample_medicines(client: TestClient, app, settings) -> None:
+    from services.gemini_extractor import ExtractionError
+
+    class FailingGemini:
+        provider = "gemini"
+        model = "gemini-3.5-flash-lite"
+
+        async def extract(self, image_bytes, mime_type=None):
+            raise ExtractionError("gemini_http_404: model no longer available")
+
+    original_extractor = app.state.pipeline.extractor
+    settings.gemini_api_key = "test-gemini-key"
+    app.state.pipeline.extractor = FailingGemini()
+    try:
+        response = client.post(
+            "/api/rx/parse",
+            files={"file": ("prescription.png", seed_strip_bytes("dolo_650"), "image/png")},
+        )
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "rx_extraction_failed"
+        assert "Could not read this prescription photo" in detail["message"]
+        # No draft with demo medicines was created, and no published plan exists.
+        assert client.get("/api/plan/current").status_code == 404
+    finally:
+        app.state.pipeline.extractor = original_extractor
+        settings.gemini_api_key = None
+
+
+def test_use_sample_flag_is_deterministic_even_when_gemini_is_configured(
+    client: TestClient, settings
+) -> None:
+    settings.gemini_api_key = "test-gemini-key"
+    try:
+        # A real photo is still required for the live path.
+        no_file = client.post("/api/rx/parse")
+        assert no_file.status_code == 422
+        assert no_file.json()["detail"]["code"] == "file_required"
+        # The explicit sample shortcut never touches Gemini/Adaption and never needs a photo.
+        sample = client.post("/api/rx/parse", data={"use_sample": "true"})
+        assert sample.status_code == 200, sample.text
+        body = sample.json()
+        assert len(body["medications"]) == 3
+        assert body["analysis"]["extractor"] == "sample_fixture"
+        assert body["analysis"]["analyzer"] == "rules"
+        assert body["analysis"]["used_fallback"] is True
+        assert body["medications"][2]["schedule"] == {"morning": 0.0, "noon": 0.0, "night": 0.5}
+    finally:
+        settings.gemini_api_key = None
 
 
 def test_review_toggle_bind_voice_and_atomic_activate(client: TestClient) -> None:
@@ -333,6 +476,33 @@ def test_activate_blocks_unresolved_medication(client: TestClient) -> None:
     assert conflict.status_code == 409
     assert conflict.json()["detail"]["code"] == "unresolved_medications"
     assert conflict.json()["detail"]["medication_ids"] == [meds[2]["id"]]
+
+
+def test_seed_reset_uses_pregenerated_clips_without_calling_elevenlabs(client: TestClient, app, settings) -> None:
+    settings.elevenlabs_api_key = "test-eleven-key"
+    service = app.state.voice_service
+
+    async def forbidden_tts(voice_id, text):
+        raise AssertionError("seed/reset must not call ElevenLabs TTS")
+
+    async def forbidden_clone(sample_bytes, sample_mime, prescription_id):
+        raise AssertionError("seed/reset must not clone voices")
+
+    service._tts = forbidden_tts  # type: ignore[method-assign]
+    service._clone_voice = forbidden_clone  # type: ignore[method-assign]
+
+    response = client.post("/api/demo/seed-or-reset")
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert plan["voice_provider"] == "local_cue"
+    assert plan["language"] == "en"
+    for clip in ("morning", "noon", "night", "match_confirm", "mismatch_warn"):
+        audio = client.get(plan["audio_urls"][clip])
+        assert audio.status_code == 200
+        # Pre-generated spoken clips are far larger than the old synthesised tone cues.
+        assert len(audio.content) > 50_000
+    # Hindi + Tamil pre-generated runs are also installed for later language switches.
+    assert (settings.static_dir / "audio").exists()
 
 
 def test_recorded_sample_clones_even_when_seeded_cue_cache_exists(client: TestClient, app, settings) -> None:

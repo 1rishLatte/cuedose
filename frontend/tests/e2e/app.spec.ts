@@ -73,6 +73,92 @@ test.describe("Landing + Quick Launch", () => {
   });
 });
 
+test.describe("QR phone hand-off", () => {
+  test("landing hand-off shows a QR and opens the published plan on a second patient phone", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    await seedBackend(request);
+    await page.goto("/");
+    await page.waitForSelector('[data-testid="landing-handoff-button"]');
+    await page.getByTestId("landing-handoff-button").click();
+
+    await page.waitForSelector('[data-testid="handoff-sheet"]');
+    await page.waitForSelector('[data-testid="handoff-qr"]');
+    const qrSvg = page.locator('[data-testid="handoff-qr"] svg');
+    await expect(qrSvg).toHaveCount(1);
+    const qrBox = await qrSvg.boundingBox();
+    expect(qrBox && qrBox.width > 150 && qrBox.height > 150).toBe(true);
+
+    const handoffUrl = await page.getByTestId("handoff-url").getAttribute("data-url");
+    expect(handoffUrl).toMatch(/^http:\/\/127\.0\.0\.1:3000\/patient\/\?handoff=[A-Za-z0-9_-]{20,}$/);
+
+    // Copy-link control works and switches its label briefly.
+    await page.getByTestId("copy-handoff-link").click();
+    await expect(page.getByTestId("copy-handoff-link")).toContainText("Copied");
+
+    await page.getByTestId("close-handoff-sheet").click();
+    await expect(page.getByTestId("handoff-sheet")).toHaveCount(0);
+
+    // Simulate a separate patient phone with its own empty storage/cookies.
+    const patientContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "en-IN",
+      timezoneId: "Asia/Kolkata",
+    });
+    const patientPage = await patientContext.newPage();
+    await patientPage.goto(handoffUrl!);
+    await patientPage.waitForSelector('[data-testid="patient-screen"]');
+    await expectZeroText(patientPage);
+
+    await patientPage.getByTestId("slot-button-morning").click();
+    await patientPage.waitForSelector('[data-testid="dose-card"][data-med-id="med-telma-40"]');
+    await expectZeroText(patientPage);
+    const strip = patientPage.getByTestId("strip-ring").locator("img").first();
+    await expect(strip).toHaveAttribute("src", /\/static\/strips\/med-telma-40\.png$/);
+    await expect
+      .poll(async () => strip.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBe(1080);
+
+    // Cross-device camera verification hits the hosted API and returns to the patient screen.
+    await patientPage.getByTestId("open-camera-button").click();
+    await patientPage.waitForSelector('[data-testid="verify-screen"][data-phase="ready"]');
+    await expectZeroText(patientPage);
+    await patientPage.getByTestId("viewfinder").click();
+    await patientPage.waitForSelector('[data-testid="match-overlay"]');
+    await expectZeroText(patientPage);
+    await patientPage.waitForURL(/\/patient\/\?slot=morning$/, { timeout: 9000 });
+    await patientPage.waitForSelector('[data-testid="dose-card"]');
+    await expectZeroText(patientPage);
+    await patientContext.close();
+  });
+
+  test("invalid/expired hand-off links show an icon-only retry state, never the demo plan", async ({
+    page,
+    request,
+  }) => {
+    await seedBackend(request);
+    await page.goto("/patient/?handoff=invalid-handoff-token-1234567890");
+    await page.waitForSelector('[data-testid="patient-handoff-error"]');
+    await expectZeroText(page);
+    await expect(page.getByTestId("dose-card")).toHaveCount(0);
+
+    // Zero-text menu still works on the error state.
+    await page.getByTestId("app-menu-button").click();
+    await page.waitForSelector('[data-testid="app-menu-sheet"][data-variant="zero"]');
+    await expectZeroText(page);
+    await page.getByTestId("close-menu-button").click();
+
+    // Retrying keeps the icon-only error state (still invalid) and stays zero-text.
+    await page.getByTestId("handoff-retry-button").click();
+    await page.waitForSelector('[data-testid="patient-handoff-error"]');
+    await expectZeroText(page);
+  });
+});
+
 test.describe("Zero-text patient experience", () => {
   test("slots, droplets, voice replay, camera flow and match overlay stay zero-text", async ({
     page,
@@ -343,9 +429,10 @@ test.describe("PWA install + manifest", () => {
 });
 
 test.describe("Caregiver setup flow", () => {
-  test("sample Rx -> toggle schedule -> bind 3 strips -> sample voice -> activate -> zero-text patient with updated schedule", async ({
+  test("sample Rx -> toggle schedule -> bind 3 strips -> sample voice -> QR hand-off + activate -> zero-text patient with updated schedule", async ({
     page,
     request,
+    browser,
   }) => {
     await seedBackend(request);
     const pageErrors: string[] = [];
@@ -361,7 +448,7 @@ test.describe("Caregiver setup flow", () => {
     await expect(page.getByTestId("rx-review")).toContainText("Prescription decoded");
     await expect(page.getByTestId("rx-review")).toContainText("Sample Rx fixture");
     await expect(page.getByTestId("rx-review")).toContainText("Rules fallback");
-    await expect(page.getByTestId("rx-review")).toContainText("Keyless fallback active");
+    await expect(page.getByTestId("rx-review")).toContainText("Fallback active");
     await expect(page.locator('[data-testid^="rx-med-card-"]')).toHaveCount(3);
     // Shorthand decoded: 0-0-1/2 -> night ½ for Glycomet, Telma before food, Dolo after food.
     await expect(page.getByTestId("rx-med-card-2")).toContainText("½ tablet · With food");
@@ -406,7 +493,30 @@ test.describe("Caregiver setup flow", () => {
     await expect(page.getByTestId("voice-result")).toContainText("Pre-cached");
     await page.getByTestId("voice-preview-button").click();
 
-    // ---- Launch: publishes draft atomically and enters zero-text mode
+    // ---- QR hand-off: publishes the draft and lets another phone open the same plan
+    await page.getByTestId("setup-handoff-button").click();
+    await page.waitForSelector('[data-testid="handoff-qr"]');
+    const setupHandoffUrl = await page.getByTestId("handoff-url").getAttribute("data-url");
+    expect(setupHandoffUrl).toMatch(/\/patient\/\?handoff=[A-Za-z0-9_-]{20,}$/);
+    const phoneContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "en-IN",
+      timezoneId: "Asia/Kolkata",
+    });
+    const phonePage = await phoneContext.newPage();
+    await phonePage.goto(setupHandoffUrl!);
+    await phonePage.waitForSelector('[data-testid="patient-screen"]');
+    await expectZeroText(phonePage);
+    await phonePage.getByTestId("slot-button-morning").click();
+    await phonePage.waitForSelector('[data-testid="dose-card"]');
+    await expect(phonePage.getByTestId("med-selector-1")).toBeVisible(); // Dolo moved into morning
+    await expectZeroText(phonePage);
+    await phoneContext.close();
+    await page.getByTestId("close-handoff-sheet").click();
+
+    // ---- Launch: plan is already published; enters zero-text mode on this phone too
     await page.getByTestId("launch-patient-button").click();
     await page.waitForURL(/\/patient\/?$/, { timeout: 20_000 });
     await page.waitForSelector('[data-testid="patient-screen"]');
@@ -451,6 +561,12 @@ test.describe("Caregiver setup flow", () => {
     // Force every backend call to fail: API wrapper must drop into the browser engine.
     await page.route("http://127.0.0.1:8000/**", (route) => route.abort());
     await page.goto("/");
+    // Hand-off is backend-dependent: without a reachable backend the sheet explains this in Text Mode.
+    await page.getByTestId("landing-handoff-button").click();
+    await page.waitForSelector('[data-testid="handoff-error"]');
+    await expect(page.getByTestId("handoff-error")).toContainText("needs the CueDose backend");
+    await page.getByTestId("close-handoff-sheet").click();
+
     await page.getByTestId("quick-launch-button").click();
     await page.waitForURL(/\/patient\/?$/, { timeout: 15000 });
     await page.waitForSelector('[data-testid="dose-card"]');

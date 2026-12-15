@@ -7,9 +7,11 @@ import {
   EyeOff,
   Info,
   Loader2,
+  QrCode,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { HandoffSheet } from "@/components/handoff/HandoffSheet";
 import { useMode } from "@/components/providers";
 import { AppMenu } from "@/components/shell/AppMenu";
 import { StepRx } from "@/components/setup/StepRx";
@@ -23,12 +25,14 @@ import {
   patchMedication,
   seedOrReset,
 } from "@/lib/api";
+import { getApiBaseUrl } from "@/lib/assets";
 import { unlockAudio } from "@/lib/audio";
 import {
   CHIME_ORDER,
   RING_ORDER,
   scheduleTotal,
 } from "@/lib/demoData";
+import { handoffErrorMessage, useHandoff } from "@/lib/useHandoff";
 import type {
   DataSource,
   DoseSlot,
@@ -61,8 +65,10 @@ export default function SetupPage() {
   const [voice, setVoice] = useState<VoiceCloneResult | null>(null);
   const [voiceDirty, setVoiceDirty] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [handoffBusy, setHandoffBusy] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const handoff = useHandoff();
 
   useEffect(() => {
     return () => {
@@ -174,31 +180,24 @@ export default function SetupPage() {
     setToast(null);
   }
 
-  async function handleLaunch() {
-    if (launching) return;
-    unlockAudio();
+  function handlePublishError(err: unknown) {
+    const apiError = err instanceof ApiError ? err : null;
+    if (apiError?.code === "strip_not_bound") goToStep(2);
+    else if (apiError?.code === "unresolved_medications") goToStep(1);
+    showToast(
+      err instanceof Error ? err.message : "Could not launch the patient view yet.",
+      "error",
+    );
+  }
 
-    // No draft yet: 1-tap Quick Launch seeds the deterministic demo and jumps straight in.
-    if (!rx) {
-      setLaunching(true);
-      try {
-        await seedOrReset();
-        enterZeroText();
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : "Could not prepare the demo. Try again.",
-          "error",
-        );
-        setLaunching(false);
-      }
-      return;
-    }
-
+  /** Validate the draft, refresh audio if needed and atomically publish. Returns the published id. */
+  async function prepareDraftForPublish(): Promise<string | null> {
+    if (!rx) return null;
     const missing = meds.filter((med) => !med.strip_url);
     if (missing.length) {
       goToStep(2);
       showToast("Bind every strip before launching the patient view.", "error");
-      return;
+      return null;
     }
     const unresolved = meds.filter(
       (med) => med.needs_review || scheduleTotal(med.schedule) <= 0,
@@ -206,30 +205,69 @@ export default function SetupPage() {
     if (unresolved.length) {
       goToStep(1);
       showToast("Turn on at least one time slot for every highlighted medicine.", "error");
-      return;
+      return null;
     }
+    if (!voice || voiceDirty || voice.language !== language) {
+      const refreshed = await cloneVoice(rx.prescription_id, language, {
+        useSample: false,
+        source,
+      });
+      setVoice(refreshed);
+      setVoiceDirty(false);
+    }
+    await activatePlan(rx.prescription_id, source);
+    return rx.prescription_id;
+  }
 
+  async function handleLaunch() {
+    if (launching || handoffBusy) return;
+    unlockAudio();
     setLaunching(true);
     try {
-      if (!voice || voiceDirty || voice.language !== language) {
-        const refreshed = await cloneVoice(rx.prescription_id, language, {
-          useSample: false,
-          source,
-        });
-        setVoice(refreshed);
-        setVoiceDirty(false);
+      // No draft yet: 1-tap Quick Launch seeds the deterministic demo and jumps straight in.
+      if (!rx) {
+        await seedOrReset();
+        enterZeroText();
+        return;
       }
-      await activatePlan(rx.prescription_id, source);
+      const prescriptionId = await prepareDraftForPublish();
+      if (!prescriptionId) {
+        setLaunching(false);
+        return;
+      }
       enterZeroText();
     } catch (err) {
-      const apiError = err instanceof ApiError ? err : null;
-      if (apiError?.code === "strip_not_bound") goToStep(2);
-      else if (apiError?.code === "unresolved_medications") goToStep(1);
-      showToast(
-        err instanceof Error ? err.message : "Could not launch the patient view yet.",
-        "error",
-      );
+      handlePublishError(err);
       setLaunching(false);
+    }
+  }
+
+  async function handleHandoffClick() {
+    if (launching || handoffBusy) return;
+    unlockAudio();
+    setHandoffBusy(true);
+    try {
+      let prescriptionId: string;
+      if (!rx) {
+        if (!getApiBaseUrl()) {
+          throw new ApiError(
+            "backend_required",
+            "Phone hand-off needs the CueDose backend. Connect it and try again.",
+            503,
+          );
+        }
+        const plan = await seedOrReset();
+        prescriptionId = plan.prescription_id;
+      } else {
+        const published = await prepareDraftForPublish();
+        if (!published) return;
+        prescriptionId = published;
+      }
+      await handoff.openHandoff(prescriptionId);
+    } catch (err) {
+      handoff.showHandoffError(handoffErrorMessage(err));
+    } finally {
+      setHandoffBusy(false);
     }
   }
 
@@ -338,16 +376,47 @@ export default function SetupPage() {
           ) : null}
 
           {step === 3 && rx ? (
-            <StepVoice
-              prescriptionId={rx.prescription_id}
-              language={language}
-              voice={voice}
-              voiceDirty={voiceDirty}
-              source={source}
-              onLanguageChange={handleLanguageChange}
-              onVoiceChange={handleVoiceChange}
-              onBack={() => goToStep(2)}
-            />
+            <>
+              <StepVoice
+                prescriptionId={rx.prescription_id}
+                language={language}
+                voice={voice}
+                voiceDirty={voiceDirty}
+                source={source}
+                onLanguageChange={handleLanguageChange}
+                onVoiceChange={handleVoiceChange}
+                onBack={() => goToStep(2)}
+              />
+              <div className="mt-3 rounded-[24px] border border-cream/10 bg-surface p-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-ink text-bronze">
+                    <QrCode size={19} strokeWidth={2.4} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-[16px] font-extrabold leading-tight tracking-[-0.015em] text-cream">
+                      Open on the patient&apos;s phone
+                    </h2>
+                    <p className="mt-0.5 text-[12px] leading-snug text-cream/55">
+                      Publish and show a QR code for another phone — no app store needed.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleHandoffClick()}
+                  disabled={handoffBusy || launching}
+                  data-testid="setup-handoff-button"
+                  className="mt-3 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[14px] border border-cream/15 bg-ink px-4 text-[14px] font-extrabold text-cream transition active:scale-[0.98] disabled:opacity-50"
+                >
+                  {handoffBusy ? (
+                    <Loader2 size={18} strokeWidth={2.5} className="cue-spin" aria-hidden="true" />
+                  ) : (
+                    <QrCode size={18} strokeWidth={2.4} aria-hidden="true" />
+                  )}
+                  {handoffBusy ? "Preparing hand-off…" : "Show hand-off QR"}
+                </button>
+              </div>
+            </>
           ) : null}
         </div>
 
@@ -423,6 +492,15 @@ export default function SetupPage() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+
+      <HandoffSheet
+        open={handoff.open}
+        loading={handoff.loading}
+        url={handoff.url}
+        expiresAt={handoff.expiresAt}
+        error={handoff.error}
+        onClose={handoff.closeHandoff}
+      />
     </div>
   );
 }

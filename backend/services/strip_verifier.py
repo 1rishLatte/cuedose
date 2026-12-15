@@ -144,7 +144,11 @@ class StripVerifier:
                 return None
             data = response.json()
             parts = data["candidates"][0]["content"]["parts"]
-            text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+            text = "".join(
+                p.get("text", "")
+                for p in parts
+                if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str)
+            )
             parsed = _json_from_text(text)
             if not isinstance(parsed, dict) or not isinstance(parsed.get("match"), bool):
                 return None

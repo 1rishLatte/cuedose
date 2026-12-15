@@ -214,22 +214,29 @@ def test_pipeline_partial_adaption_is_patched_per_line_and_flagged(settings: Set
     assert by_name["Glycomet GP 1"]["needs_review"] is True
 
 
-def test_pipeline_gemini_failure_falls_back_to_fixture_extraction(settings: Settings) -> None:
-    outcome = asyncio.run(
-        _pipeline(settings, FakeGemini(fail=True), None).parse(b"img", "image/png", "rx_test")
-    )
-    assert outcome.meta.extractor == "sample_fixture"
-    assert outcome.meta.analyzer == "rules"
-    assert outcome.meta.used_fallback is True
-    assert "gemini_fallback" in (outcome.meta.fallback_reason or "")
-    assert len(outcome.medications) == 3
+def test_pipeline_gemini_failure_raises_instead_of_substituting_sample_medicines(
+    settings: Settings,
+) -> None:
+    """A real photo must never silently return the 3 demo medicines when Gemini fails."""
+    with pytest.raises(ExtractionError):
+        asyncio.run(
+            _pipeline(settings, FakeGemini(fail=True), None).parse(b"img", "image/png", "rx_test")
+        )
 
 
 # -------------------------------------------------------------- HTTP provider paths
 def _gemini_response(lines: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "candidates": [
-            {"content": {"parts": [{"text": json.dumps({"schema_version": "rx-extract/v1", "lines": lines})}]}}
+            {
+                "content": {
+                    "parts": [
+                        # Gemini thinking models may emit a thought part before the JSON answer.
+                        {"text": "Let me inspect the handwriting carefully before transcribing.", "thought": True},
+                        {"text": json.dumps({"schema_version": "rx-extract/v1", "lines": lines})},
+                    ]
+                }
+            }
         ]
     }
 
@@ -257,7 +264,7 @@ def test_gemini_extractor_http_payload_and_contract(settings: Settings) -> None:
     assert extraction.lines[0].frequency_raw == "OD"
     assert extraction.lines[2].frequency_raw == "0-0-1/2"
     request = captured[0]
-    assert "models/gemini-2.5-flash:generateContent" in str(request.url)
+    assert "models/gemini-3.1-flash-lite:generateContent" in str(request.url)
     assert "key=test-key" in str(request.url)
     body = json.loads(request.content)
     prompt = body["contents"][0]["parts"][1]["text"]
@@ -275,6 +282,65 @@ def test_gemini_extractor_http_payload_and_contract(settings: Settings) -> None:
         asyncio.run(run_bad())
 
 
+def test_gemini_extractor_blank_image_returns_no_medications_without_model_retries(settings: Settings) -> None:
+    settings = Settings(
+        static_dir=settings.static_dir,
+        seed_assets_dir=settings.seed_assets_dir,
+        db_path=settings.db_path,
+        gemini_api_key="test-key",
+        gemini_fallback_models=("fallback-a", "fallback-b"),
+    )
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json=_gemini_response([]))
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await GeminiExtractor(settings, client=client).extract(seed_strip_bytes(), "image/png")
+
+    with pytest.raises(ExtractionError) as excinfo:
+        asyncio.run(run())
+    assert "gemini_no_medications_found" in str(excinfo.value)
+    assert len(calls) == 1  # do not waste calls on other models after a valid empty result
+    # Prompt must not anchor the model with specific medicine names.
+    from services.gemini_extractor import EXTRACTION_PROMPT
+
+    for drug_example in ("Telma 40", "Dolo 650", "Glycomet GP 1"):
+        assert drug_example not in EXTRACTION_PROMPT
+
+
+def test_gemini_extractor_falls_back_when_primary_model_is_overloaded(settings: Settings) -> None:
+    settings = Settings(
+        static_dir=settings.static_dir,
+        seed_assets_dir=settings.seed_assets_dir,
+        db_path=settings.db_path,
+        gemini_api_key="test-key",
+        gemini_model="primary-model",
+        gemini_fallback_models=("fallback-model",),
+    )
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if "primary-model" in str(request.url):
+            return httpx.Response(503, json={"error": {"code": 503, "message": "This model is currently experiencing high demand."}})
+        return httpx.Response(200, json=_gemini_response(sample_extraction().model_dump(mode="json")["lines"]))
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            extractor = GeminiExtractor(settings, client=client)
+            extraction = await extractor.extract(seed_strip_bytes(), "image/png")
+            return extractor, extraction
+
+    extractor, extraction = asyncio.run(run())
+    assert extractor.active_model == "fallback-model"
+    assert any("primary-model" in url for url in calls)
+    assert any("fallback-model" in url for url in calls)
+    assert extraction.lines[0].name == "Telma 40"
+
+
 def test_adaption_analyzer_http_payload_and_unwrap(settings: Settings) -> None:
     settings = Settings(
         static_dir=settings.static_dir,
@@ -282,6 +348,7 @@ def test_adaption_analyzer_http_payload_and_unwrap(settings: Settings) -> None:
         db_path=settings.db_path,
         adaption_model_id="rx-shorthand-v3",
         adaption_api_key="adaption-secret",
+        adaption_dataset_id="82931fad-3c62-4483-98c8-127549e5f09f",
     )
     extraction = sample_extraction()
     analysis = RuleAnalyzer().analyze(extraction)
@@ -303,6 +370,7 @@ def test_adaption_analyzer_http_payload_and_unwrap(settings: Settings) -> None:
     body = json.loads(request.content)
     assert body["input"]["schema_version"] == "rx-extract/v1"
     assert body["input"]["lines"][1]["frequency_raw"] == "0-1-0"
+    assert body["dataset_id"] == "82931fad-3c62-4483-98c8-127549e5f09f"
     assert "morning" not in json.dumps(body["input"])
 
     async def run_bad():

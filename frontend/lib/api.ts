@@ -6,6 +6,7 @@ import { ApiError, isNetworkLike } from "./errors";
 import * as local from "./localEngine";
 import type {
   DoseSchedule,
+  HandoffCreateResult,
   Plan,
   RxMedication,
   RxParseResult,
@@ -89,7 +90,34 @@ export async function seedOrReset(): Promise<Plan> {
   return local.seedOrResetLocal();
 }
 
-export async function getCurrentPlan(): Promise<Plan> {
+export interface GetCurrentPlanOptions {
+  /** Hand-off token from a caregiver QR link. Strict: failures are surfaced, never replaced by local demo data. */
+  handoffToken?: string | null;
+  /** When false, backend errors are thrown instead of falling back to the browser engine. */
+  allowFallback?: boolean;
+}
+
+export async function getCurrentPlan(options: GetCurrentPlanOptions = {}): Promise<Plan> {
+  const { handoffToken, allowFallback = true } = options;
+
+  if (handoffToken) {
+    if (!getApiBaseUrl()) {
+      throw new ApiError("backend_required", "Phone hand-off needs the CueDose backend.", 503);
+    }
+    return await request<Plan>(
+      `/api/plan/current?handoff=${encodeURIComponent(handoffToken)}`,
+      { method: "GET" },
+      { timeoutMs: 20000 },
+    );
+  }
+
+  if (!allowFallback) {
+    if (!getApiBaseUrl()) {
+      throw new ApiError("backend_required", "Phone hand-off needs the CueDose backend.", 503);
+    }
+    return await request<Plan>("/api/plan/current", { method: "GET" }, { timeoutMs: 12000 });
+  }
+
   if (getApiBaseUrl()) {
     try {
       return await request<Plan>("/api/plan/current", { method: "GET" }, { timeoutMs: 12000 });
@@ -119,16 +147,45 @@ export async function getCurrentPlan(): Promise<Plan> {
   }
 }
 
+// ------------------------------------------------------------------ hand-off
+export async function createHandoff(prescriptionId: string): Promise<HandoffCreateResult> {
+  if (!getApiBaseUrl()) {
+    throw new ApiError(
+      "backend_required",
+      "Phone hand-off needs the CueDose backend. Connect it and try again.",
+      503,
+    );
+  }
+  return await request<HandoffCreateResult>(
+    "/api/handoff/create",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prescription_id: prescriptionId }),
+    },
+    { timeoutMs: 20000 },
+  );
+}
+
 // ------------------------------------------------------------------ rx pipeline
-export async function parseRx(file?: File | null): Promise<RxParseResult> {
+export interface ParseRxOptions {
+  /** Use the deterministic sample prescription (fixture + rules), never calling live vision/analyzer providers. */
+  useSample?: boolean;
+}
+
+export async function parseRx(
+  file?: File | null,
+  options: ParseRxOptions = {},
+): Promise<RxParseResult> {
   if (getApiBaseUrl()) {
     const form = new FormData();
-    if (file) form.append("file", file, file.name || "prescription.jpg");
+    if (file && !options.useSample) form.append("file", file, file.name || "prescription.jpg");
+    if (options.useSample) form.append("use_sample", "true");
     try {
       const result = await request<RxParseResult>(
         "/api/rx/parse",
         { method: "POST", body: form },
-        { timeoutMs: 70000 },
+        { timeoutMs: options.useSample ? 30000 : 70000 },
       );
       return { ...result, source: "backend" };
     } catch (error) {

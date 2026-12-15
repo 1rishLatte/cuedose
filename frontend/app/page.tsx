@@ -10,6 +10,7 @@ import {
   Loader2,
   Mic,
   Play,
+  QrCode,
   ShieldCheck,
   Sun,
   Sunrise,
@@ -19,11 +20,13 @@ import {
 import Link from "next/link";
 import { useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { HandoffSheet } from "@/components/handoff/HandoffSheet";
 import { useMode } from "@/components/providers";
 import { AppMenu } from "@/components/shell/AppMenu";
-import { seedOrReset } from "@/lib/api";
+import { ApiError, getCurrentPlan, seedOrReset } from "@/lib/api";
 import { assetUrl } from "@/lib/assets";
 import { unlockAudio } from "@/lib/audio";
+import { handoffErrorMessage, useHandoff } from "@/lib/useHandoff";
 
 const STEPS = [
   {
@@ -48,8 +51,35 @@ const STEPS = [
 
 export default function LandingPage() {
   const [launching, setLaunching] = useState(false);
+  const [handoffBusy, setHandoffBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { enterZeroText } = useMode();
+  const handoff = useHandoff();
+
+  async function handleHandoff() {
+    if (handoffBusy || launching) return;
+    unlockAudio();
+    setHandoffBusy(true);
+    setError(null);
+    try {
+      let plan;
+      try {
+        plan = await getCurrentPlan({ allowFallback: false });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          // Backend is connected but not seeded yet: create the demo plan first.
+          plan = await seedOrReset();
+        } else {
+          throw err;
+        }
+      }
+      await handoff.openHandoff(plan.prescription_id);
+    } catch (err) {
+      handoff.showHandoffError(handoffErrorMessage(err));
+    } finally {
+      setHandoffBusy(false);
+    }
+  }
 
   async function handleQuickLaunch() {
     if (launching) return;
@@ -130,6 +160,21 @@ export default function LandingPage() {
             </span>
             <ArrowRight size={18} strokeWidth={2.4} className="text-cream/45" aria-hidden="true" />
           </Link>
+
+          <button
+            type="button"
+            onClick={() => void handleHandoff()}
+            disabled={handoffBusy || launching}
+            data-testid="landing-handoff-button"
+            className="mx-auto mt-1.5 flex min-h-[46px] items-center justify-center gap-2 rounded-[12px] px-4 text-[13px] font-extrabold text-bronze transition active:scale-95 disabled:opacity-50"
+          >
+            {handoffBusy ? (
+              <Loader2 size={16} strokeWidth={2.5} className="cue-spin" aria-hidden="true" />
+            ) : (
+              <QrCode size={16} strokeWidth={2.4} aria-hidden="true" />
+            )}
+            {handoffBusy ? "Preparing hand-off…" : "Open on patient's phone"}
+          </button>
 
           {error ? (
             <p
@@ -235,6 +280,15 @@ export default function LandingPage() {
           Built for low-literacy care. Demo only — not a substitute for medical advice.
         </p>
       </footer>
+
+      <HandoffSheet
+        open={handoff.open}
+        loading={handoff.loading}
+        url={handoff.url}
+        expiresAt={handoff.expiresAt}
+        error={handoff.error}
+        onClose={handoff.closeHandoff}
+      />
     </div>
   );
 }

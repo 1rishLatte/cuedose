@@ -3,9 +3,11 @@
 import { motion } from "framer-motion";
 import {
   Camera,
+  CircleAlert,
   Coffee,
   Ear,
   Moon,
+  QrCode,
   Soup,
   Sun,
   Sunrise,
@@ -59,24 +61,34 @@ export default function PatientPage() {
 function PatientDoseScreen() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const handoffToken = searchParams.get("handoff");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [slot, setSlot] = useState<DoseSlot | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    getCurrentPlan()
+    setLoadError(false);
+    getCurrentPlan(handoffToken ? { handoffToken } : undefined)
       .then((loaded) => {
         if (!cancelled) setPlan(loaded);
       })
       .catch(() => {
-        if (!cancelled) setPlan(buildDemoPlan("en"));
+        if (cancelled) return;
+        if (handoffToken) {
+          // A hand-off link must never silently show a different (demo) plan.
+          setLoadError(true);
+        } else {
+          setPlan(buildDemoPlan("en"));
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [handoffToken, retryTick]);
 
   useEffect(() => {
     const querySlot = searchParams.get("slot");
@@ -123,6 +135,17 @@ function PatientDoseScreen() {
     setPlaying(false);
     router.push(`/patient/verify?med=${encodeURIComponent(focused.id)}&slot=${slot}`);
   }, [focused, router, slot]);
+
+  if (loadError) {
+    return (
+      <HandoffErrorState
+        onRetry={() => {
+          setLoadError(false);
+          setRetryTick((tick) => tick + 1);
+        }}
+      />
+    );
+  }
 
   if (!plan || !slot) {
     return <ZeroTextLoading />;
@@ -293,6 +316,42 @@ function PatientDoseScreen() {
           />
           <Camera size={40} strokeWidth={2.3} aria-hidden="true" />
         </button>
+      </div>
+    </main>
+  );
+}
+
+/** Icon-only zero-text state shown when a caregiver hand-off link is invalid or expired. */
+function HandoffErrorState({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main
+      className="relative flex min-h-[100dvh] flex-col items-center justify-center bg-ink text-cream"
+      data-testid="patient-handoff-error"
+    >
+      <AppMenu variant="zero" placement="floating" />
+      <button
+        type="button"
+        onClick={onRetry}
+        data-testid="handoff-retry-button"
+        aria-label="Care link unavailable. Tap to retry."
+        className="relative flex h-36 w-36 items-center justify-center rounded-full border border-cream/10 bg-surface text-cream transition active:scale-95"
+      >
+        <span
+          aria-hidden="true"
+          className="cue-pulse-ring absolute -inset-3 rounded-full border-2 border-bronze/55"
+        />
+        <QrCode size={54} strokeWidth={2} aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-1 -right-1 flex h-11 w-11 items-center justify-center rounded-full border-[4px] border-ink bg-bronze text-ink"
+        >
+          <CircleAlert size={22} strokeWidth={2.6} />
+        </span>
+      </button>
+      <div className="mt-7 flex items-center gap-2" aria-hidden="true">
+        <span className="h-2 w-2 rounded-full bg-bronze/70" />
+        <span className="h-2 w-2 rounded-full bg-cream/25" />
+        <span className="h-2 w-2 rounded-full bg-cream/25" />
       </div>
     </main>
   );

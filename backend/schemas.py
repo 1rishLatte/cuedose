@@ -152,6 +152,16 @@ class VerifyStripResponse(BaseModel):
     expected_medication_id: str
 
 
+class HandoffCreateRequest(BaseModel):
+    prescription_id: str
+
+
+class HandoffCreateResponse(BaseModel):
+    token: str
+    expires_at: str
+    expires_in_seconds: int
+
+
 class HealthProvider(BaseModel):
     name: str
     model: str | None = None

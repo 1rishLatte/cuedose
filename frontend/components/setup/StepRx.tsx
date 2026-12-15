@@ -71,12 +71,12 @@ export function StepRx({
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function runParse(file: File | null) {
+  async function runParse(file: File | null, useSample = false) {
     if (parsing) return;
     setParsing(true);
     setError(null);
     try {
-      const result = await parseRx(file);
+      const result = await parseRx(file, { useSample });
       const source: DataSource = result.source ?? "backend";
       onParsed(result, source);
     } catch (err) {
@@ -213,7 +213,7 @@ export function StepRx({
 
         <button
           type="button"
-          onClick={() => void runParse(null)}
+          onClick={() => void runParse(null, true)}
           disabled={parsing}
           data-testid="use-sample-rx-button"
           className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-[14px] border border-cream/15 bg-ink px-4 text-[14px] font-bold text-cream transition active:scale-[0.98] disabled:opacity-60"
@@ -299,14 +299,15 @@ export function StepRx({
         <div className="mt-3 flex items-start gap-2.5 rounded-[18px] border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-3.5 py-3">
           <Info size={16} strokeWidth={2.4} className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true" />
           <p className="text-[12px] leading-relaxed text-cream/75">
-            <span className="font-extrabold text-cream">Keyless fallback active.</span>{" "}
+            <span className="font-extrabold text-cream">Fallback active.</span>{" "}
             {rx.analysis.extractor === "sample_fixture"
-              ? "No Gemini key — sample Rx fixture used. "
+              ? "Sample Rx fixture used. "
               : "Gemini read the photo. "}
             {rx.analysis.analyzer === "rules"
-              ? "No Adaption model — deterministic shorthand rules decoded the frequencies and meal timing."
+              ? "Adaption was unavailable — deterministic shorthand rules decoded the frequencies and meal timing."
               : "Adaption analyzed the shorthand."}{" "}
-            Keys can be added in <span className="font-mono text-[11px] text-cream">backend/.env</span> later.
+            Provider keys can be configured in{" "}
+            <span className="font-mono text-[11px] text-cream">backend/.env</span>.
           </p>
         </div>
       ) : null}

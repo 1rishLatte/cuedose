@@ -52,12 +52,16 @@ class AdaptionAnalyzer:
 
     def _build_payload(self, extraction: RxExtraction, prescription_id: str | None) -> dict[str, Any]:
         data = extraction.model_dump(mode="json")
-        return {
+        payload: dict[str, Any] = {
             "model": self.model_id,
             "task": "indian_rx_shorthand_analysis",
             "output_schema": "rx-analysis/v1",
             "input": {"prescription_id": prescription_id, **data},
         }
+        # Dataset that improved the fine-tuned Adaption shorthand analyzer.
+        if self.settings.adaption_dataset_id:
+            payload["dataset_id"] = self.settings.adaption_dataset_id
+        return payload
 
     @staticmethod
     def _unwrap_response(body: Any) -> dict[str, Any]:

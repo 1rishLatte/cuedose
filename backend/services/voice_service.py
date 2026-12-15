@@ -481,6 +481,22 @@ class VoiceService:
             "fallback_reason": None,
         }
 
+    def seed_pregenerated_audio(self, prescription_id: str) -> None:
+        """Install the committed spoken demo clips for all languages (fast, no API calls).
+
+        Used by /api/demo/seed-or-reset even when ElevenLabs keys are configured, so
+        resets stay deterministic and never consume TTS credits.
+        """
+        _, meds = self._load_voice_context(prescription_id)
+        for language in LANGUAGES:
+            scripts = build_scripts(meds, language)
+            self._use_local_cues(
+                prescription_id=prescription_id,
+                language=language,
+                scripts=scripts,
+                reason="pre_generated_demo_clips",
+            )
+
     # --------------------------------------------------------------- public
     async def clone_and_synthesize(
         self,

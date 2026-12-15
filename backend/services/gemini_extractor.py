@@ -6,10 +6,12 @@ stage (Adaption or RuleAnalyzer) is the single source of schedule semantics.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
 import re
+import time
 from typing import Any
 
 import httpx
@@ -27,7 +29,7 @@ Read the image and return ONLY a JSON object with this exact shape:
     {
       "line_id": "L1",
       "raw_text": "exact transcription of the medication line",
-      "name": "medicine name with strength as written, e.g. Telma 40",
+      "name": "medicine name and strength exactly as written in the image",
       "strength": "e.g. 40 mg or null",
       "form": "tablet | capsule | syrup | injection | other or null",
       "frequency_raw": "frequency shorthand EXACTLY as written (OD, BD, TDS, HS, 1-0-1, 1/2-0-1/2, 0-0-1/2, etc.)",
@@ -40,7 +42,10 @@ Read the image and return ONLY a JSON object with this exact shape:
 CRITICAL RULES:
 - Copy frequency and meal shorthand EXACTLY as written. Do NOT expand or convert shorthand.
 - NEVER output morning, noon, night, schedule, or dose_per_intake fields. Another clinical analyzer does that.
-- Do not invent medicines that are not legible in the image. If a line is not a medication, skip it.
+- Only list medications that are CLEARLY LEGIBLE in the supplied image. Never use example drugs, prior knowledge, or guesses.
+- If the image is blank, blurry, unreadable, not a medical prescription, or has no clearly legible medication lines, return exactly:
+  {"schema_version": "rx-extract/v1", "lines": []}
+- If a line is not a medication, skip it.
 - confidence is your transcription confidence from 0 to 1 for that line.
 - Output valid JSON only, with no markdown or commentary.
 """
@@ -145,19 +150,35 @@ class GeminiExtractor:
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
         self.model = settings.gemini_model
+        self.active_model = settings.gemini_model
         self._client = client
 
-    async def _post(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def model_candidates(self) -> list[str]:
+        ordered = [self.model, *self.settings.gemini_fallback_models]
+        return list(dict.fromkeys(model for model in ordered if model))
+
+    async def _post(
+        self, url: str, payload: dict[str, Any], timeout_s: float | None = None
+    ) -> dict[str, Any]:
+        timeout = max(3.0, timeout_s if timeout_s is not None else self.settings.gemini_timeout_s)
         try:
             if self._client is not None:
-                response = await self._client.post(url, json=payload, timeout=self.settings.gemini_timeout_s)
+                response = await self._client.post(url, json=payload, timeout=timeout)
             else:
-                async with httpx.AsyncClient(timeout=self.settings.gemini_timeout_s) as client:
+                async with httpx.AsyncClient(timeout=timeout) as client:
                     response = await client.post(url, json=payload)
         except httpx.HTTPError as exc:
             raise ExtractionError(f"gemini_network_error: {type(exc).__name__}") from exc
         if response.status_code >= 400:
-            raise ExtractionError(f"gemini_http_{response.status_code}")
+            detail = ""
+            try:
+                error_body = response.json()
+                message = (error_body.get("error") or {}).get("message", "") if isinstance(error_body, dict) else ""
+                if message:
+                    detail = f": {str(message)[:180]}"
+            except Exception:
+                pass
+            raise ExtractionError(f"gemini_http_{response.status_code}{detail}")
         try:
             return response.json()
         except ValueError as exc:
@@ -167,7 +188,6 @@ class GeminiExtractor:
         if not self.settings.gemini_api_key:
             raise ExtractionError("gemini_not_configured")
         image_b64, jpeg_mime = prepare_image_for_ai(image_bytes, mime_type, max_side=1600, quality=85)
-        url = f"{self.settings.gemini_endpoint.rstrip('/')}/models/{self.model}:generateContent?key={self.settings.gemini_api_key}"
         payload = {
             "contents": [
                 {
@@ -181,20 +201,80 @@ class GeminiExtractor:
             "generationConfig": {
                 "temperature": 0,
                 "responseMimeType": "application/json",
-                "maxOutputTokens": 2048,
+                "maxOutputTokens": 4096,
             },
         }
-        data = await self._post(url, payload)
-        try:
-            candidates = data.get("candidates") or []
-            parts = candidates[0]["content"]["parts"]
-            text = "".join(part.get("text", "") for part in parts if isinstance(part, dict))
-            parsed = _json_from_text(text)
-            if isinstance(parsed, list):
-                parsed = {"lines": parsed}
-            if not isinstance(parsed, dict):
-                raise ValueError("extraction root must be an object")
-            parsed.setdefault("schema_version", "rx-extract/v1")
-            return RxExtraction.model_validate(parsed)
-        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
-            raise ExtractionError(f"gemini_extraction_contract_error: {type(exc).__name__}") from exc
+
+        last_error: ExtractionError | None = None
+        deadline = time.monotonic() + max(10.0, self.settings.gemini_total_timeout_s)
+        for model in self.model_candidates():
+            if time.monotonic() >= deadline:
+                break
+            url = f"{self.settings.gemini_endpoint.rstrip('/')}/models/{model}:generateContent?key={self.settings.gemini_api_key}"
+            data: dict[str, Any] | None = None
+            for attempt in range(2):
+                if time.monotonic() >= deadline:
+                    break
+                try:
+                    remaining = deadline - time.monotonic()
+                    data = await self._post(
+                        url, payload, timeout_s=min(self.settings.gemini_timeout_s, remaining)
+                    )
+                    break
+                except ExtractionError as exc:
+                    last_error = exc
+                    message = str(exc)
+                    # Retry only quick overload/retirement responses. A network timeout
+                    # should move straight to the next model instead of burning another
+                    # full timeout on the same overloaded endpoint.
+                    quick_retry = any(
+                        tag in message
+                        for tag in (
+                            "gemini_http_429",
+                            "gemini_http_500",
+                            "gemini_http_502",
+                            "gemini_http_503",
+                            "gemini_http_504",
+                            "gemini_http_404",
+                        )
+                    )
+                    if quick_retry and attempt == 0:
+                        await asyncio.sleep(0.5)
+                        continue
+                    break
+            if data is None:
+                # Overloaded / retired / timed-out model: try the next available model.
+                continue
+
+            try:
+                candidates = data.get("candidates") or []
+                parts = candidates[0]["content"]["parts"]
+                # Gemini thinking models can return thought parts; only the final answer is JSON.
+                text = "".join(
+                    part.get("text", "")
+                    for part in parts
+                    if isinstance(part, dict)
+                    and not part.get("thought")
+                    and isinstance(part.get("text"), str)
+                )
+                if not text.strip():
+                    raise ValueError("empty extraction text")
+                parsed = _json_from_text(text)
+                if isinstance(parsed, list):
+                    parsed = {"lines": parsed}
+                if not isinstance(parsed, dict):
+                    raise ValueError("extraction root must be an object")
+                # A valid "no legible medications" answer is final; do not retry other models.
+                if isinstance(parsed.get("lines"), list) and len(parsed["lines"]) == 0:
+                    raise ExtractionError("gemini_no_medications_found")
+                parsed.setdefault("schema_version", "rx-extract/v1")
+                extraction = RxExtraction.model_validate(parsed)
+                self.active_model = model
+                return extraction
+            except ExtractionError:
+                raise
+            except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+                last_error = ExtractionError(f"gemini_extraction_contract_error: {type(exc).__name__}")
+                continue
+
+        raise last_error or ExtractionError("gemini_extraction_failed")

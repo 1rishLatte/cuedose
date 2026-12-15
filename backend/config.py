@@ -30,13 +30,19 @@ class Settings:
     db_path: Path = BASE_DIR / "cuedose.db"
 
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    # 3.1-flash-lite was the fastest reliable vision model in the Dec 2026 benchmark
+    # (3.5-flash-lite intermittently 503s; 3.6/3.5-flash timed out on image input).
+    gemini_model: str = "gemini-3.1-flash-lite"
+    # Tried in order if the primary model is overloaded (429/5xx) or retired (404).
+    gemini_fallback_models: tuple[str, ...] = ("gemini-3.5-flash-lite",)
     gemini_endpoint: str = "https://generativelanguage.googleapis.com/v1beta"
-    gemini_timeout_s: float = 30.0
+    gemini_timeout_s: float = 14.0
+    gemini_total_timeout_s: float = 32.0
     verify_timeout_s: float = 12.0
 
     adaption_model_id: str | None = None
     adaption_api_key: str | None = None
+    adaption_dataset_id: str | None = None
     adaption_api_base_url: str = "https://api.adaption.ai/v1"
     adaption_timeout_s: float = 20.0
 
@@ -47,6 +53,8 @@ class Settings:
     elevenlabs_timeout_s: float = 45.0
 
     cors_origins: str = "*"
+    # Enabled automatically on Vercel when a Blob store is connected (BLOB_READ_WRITE_TOKEN).
+    blob_sync_enabled: bool = False
 
     @classmethod
     def from_env(cls, env_file: Path | str | None = None, **overrides: Any) -> "Settings":
@@ -65,13 +73,23 @@ class Settings:
             static_dir=(data_dir / "static") if data_dir else BASE_DIR / "static",
             db_path=(data_dir / "cuedose.db") if data_dir else BASE_DIR / "cuedose.db",
             gemini_api_key=None if force_keyless else _clean(os.getenv("GEMINI_API_KEY")),
-            gemini_model=_clean(os.getenv("GEMINI_MODEL")) or "gemini-2.5-flash",
+            gemini_model=_clean(os.getenv("GEMINI_MODEL")) or "gemini-3.1-flash-lite",
+            gemini_fallback_models=tuple(
+                item.strip()
+                for item in (
+                    _clean(os.getenv("GEMINI_FALLBACK_MODELS"))
+                    or "gemini-3.5-flash-lite"
+                ).split(",")
+                if item.strip()
+            ),
             gemini_endpoint=_clean(os.getenv("GEMINI_ENDPOINT"))
             or "https://generativelanguage.googleapis.com/v1beta",
-            gemini_timeout_s=float(os.getenv("GEMINI_TIMEOUT_S", "30")),
+            gemini_timeout_s=float(os.getenv("GEMINI_TIMEOUT_S", "14")),
+            gemini_total_timeout_s=float(os.getenv("GEMINI_TOTAL_TIMEOUT_S", "32")),
             verify_timeout_s=float(os.getenv("VERIFY_TIMEOUT_S", "12")),
             adaption_model_id=None if force_keyless else _clean(os.getenv("ADAPTION_MODEL_ID")),
             adaption_api_key=None if force_keyless else _clean(os.getenv("ADAPTION_API_KEY")),
+            adaption_dataset_id=None if force_keyless else _clean(os.getenv("ADAPTION_DATASET_ID")),
             adaption_api_base_url=_clean(os.getenv("ADAPTION_API_BASE_URL"))
             or "https://api.adaption.ai/v1",
             adaption_timeout_s=float(os.getenv("ADAPTION_TIMEOUT_S", "20")),
@@ -83,6 +101,7 @@ class Settings:
             or "https://api.elevenlabs.io/v1",
             elevenlabs_timeout_s=float(os.getenv("ELEVENLABS_TIMEOUT_S", "45")),
             cors_origins=_clean(os.getenv("CUEDOSE_CORS_ORIGINS")) or "*",
+            blob_sync_enabled=bool(_clean(os.getenv("BLOB_READ_WRITE_TOKEN"))),
         )
         return replace(settings, **overrides) if overrides else settings
 
