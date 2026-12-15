@@ -329,12 +329,12 @@ export function StepVoice({
           </span>
           <div className="min-w-0 flex-1">
             <p className="font-display text-[15px] font-extrabold leading-tight tracking-[-0.01em] text-cream">
-              {eleven ? "ElevenLabs family voice ready" : "Local cue audio ready"}
+              {eleven ? "ElevenLabs voice ready" : "Pre-cached voice ready"}
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-cream/65">
               {eleven
-                ? "Your cloned voice and five plan-matched clips are cached and ready for the patient screen."
-                : "No ElevenLabs voice was generated, so pre-cached cue clips will play. Add ELEVENLABS_API_KEY on the backend to synthesize the cloned family voice."}
+                ? "Five plan-matched clips were synthesized with ElevenLabs and cached for the patient screen."
+                : "No live ElevenLabs synthesis ran in this session, so pre-cached spoken demo clips will play. Connect the backend with ELEVENLABS_API_KEY to synthesize your family voice."}
             </p>
           </div>
         </div>
@@ -361,7 +361,7 @@ export function StepVoice({
                 : "border-[#F59E0B]/40 text-[#F59E0B]",
             ].join(" ")}
           >
-            {eleven ? (clip.cached ? "Cached" : "Synthesized") : "Fallback cue"}
+            {eleven ? (clip.cached ? "Cached" : "Synthesized") : "Pre-cached"}
           </span>
         </div>
       </div>

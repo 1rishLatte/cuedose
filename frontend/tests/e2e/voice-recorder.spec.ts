@@ -42,7 +42,7 @@ test.describe("Voice recorder with fake microphone", () => {
     // Stop early -> MediaRecorder blob -> POST /api/voice/clone -> explicit keyless fallback.
     await page.getByTestId("record-voice-button").click();
     await page.waitForSelector('[data-testid="voice-result"][data-provider="local_cue"]', { timeout: 15000 });
-    await expect(page.getByTestId("voice-result")).toContainText("Local cue audio ready");
+    await expect(page.getByTestId("voice-result")).toContainText("Pre-cached voice ready");
     await expect(page.getByTestId("recorder-status")).toContainText("Tap the mic");
 
     // Launching from the recorded path still publishes atomically and lands in zero-text mode.

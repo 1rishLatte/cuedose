@@ -14,6 +14,7 @@ from __future__ import annotations
 import array
 import math
 import shutil
+import sys
 from pathlib import Path
 
 import lameenc
@@ -198,18 +199,26 @@ def _render_cue(clip: str, language: str) -> bytes:
 
 
 def generate_audio() -> None:
+    """Preserve existing spoken ElevenLabs demo clips; generate tone cues only when missing.
+
+    Pass --force-cues to overwrite all clips with offline synthesised fallback cues.
+    """
+    force_cues = "--force-cues" in sys.argv
     clips = ["morning", "noon", "night", "match_confirm", "mismatch_warn"]
     for language in ("en", "hi", "ta"):
         for clip in clips:
+            seed_dest = SEED_AUDIO / language / f"{clip}.mp3"
+            public_dest = FRONTEND_PUBLIC / "demo" / "audio" / language / f"{clip}.mp3"
+            if not force_cues and seed_dest.is_file():
+                public_dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(seed_dest, public_dest)
+                print(f"  audio {language}/{clip}.mp3  (kept existing clip, {seed_dest.stat().st_size} bytes)")
+                continue
             data = _render_cue(clip, language)
-            destinations = [
-                SEED_AUDIO / language / f"{clip}.mp3",
-                FRONTEND_PUBLIC / "demo" / "audio" / language / f"{clip}.mp3",
-            ]
-            for dest in destinations:
+            for dest in (seed_dest, public_dest):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
-            print(f"  audio {language}/{clip}.mp3  ({len(data)} bytes)")
+            print(f"  cue audio {language}/{clip}.mp3  ({len(data)} bytes)")
 
 
 def _draw_droplet(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, fill: str) -> None:

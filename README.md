@@ -37,8 +37,9 @@ Rx photo
   ▼  caregiver reviews/toggles → binds strips → records voice
 [4] ElevenLabs — sole real voice provider          backend/services/voice_service.py
     finalized plan → localized scripts → content-addressed audio_key
-    instant voice clone + parallel eleven_multilingual_v2 TTS → cached MP3s
-    keyless/API-failure fallback: explicitly labelled local cue MP3s
+    instant voice clone + sequential, rate-limit-safe eleven_multilingual_v2 TTS → cached MP3s
+    "Use Sample Voice" → real ElevenLabs premade voice when keyed
+    keyless/API-failure fallback: pre-cached SPOKEN ElevenLabs demo clips (labelled local_cue)
   │
   ▼
 [5] POST /api/plan/activate (atomic publish) → GET /api/plan/current → zero-text patient PWA
@@ -52,11 +53,12 @@ Strip verification (`POST /api/verify/strip`) is a separate bounded Gemini Visio
 - **One analyzer of record.** When `ADAPTION_MODEL_ID` + `ADAPTION_API_KEY` are configured Adaption is authoritative; invalid/missing lines fall back per-line to `RuleAnalyzer` and are flagged `needs_review`. With no Adaption configured, `RuleAnalyzer` (`rules-v1`) runs through the identical contract. Unclear shorthand (e.g. `SOS`) is never guessed into a schedule.
 - **Draft vs published.** Parsing creates a draft; edits, strip binding and voice work never leak into `GET /api/plan/current` until `POST /api/plan/activate` publishes atomically.
 - **Voice cache follows content.** `audio_key = hash(localized scripts + language + provider + voice_id + model + script_version)`. Editing a schedule invalidates stale audio automatically; re-synthesis reuses the stored ElevenLabs `voice_id` (no second recording). Voice samples are only kept in memory for the clone request.
+- **ElevenLabs reliability fixes:** a newly uploaded recording always triggers a fresh clone and is never short-circuited by seeded/cached local-cue audio; `Use Sample Voice` synthesizes with a real premade ElevenLabs voice when a key is configured (`ELEVENLABS_SAMPLE_VOICE_ID` optional override); clones flagged `requires_verification` (samples matching protected Voice Library voices, or needing dashboard verification) are deleted and reported as `clone_requires_verification` instead of leaving an unusable voice; TTS runs sequentially with 0.4s gaps and 3-attempt backoff for HTTP 429/5xx (free/creator plans reject 5 simultaneous requests); `ensure_audio` upgrades a cached local-cue run to ElevenLabs when a cloned `voice_id` and key exist.
 - **Fallbacks are never silent.** API responses carry `analysis.extractor`, `analysis.analyzer`, `analysis.used_fallback`, `analysis.fallback_reason`, and `voice_provider`.
 
 ### Why a browser fallback engine?
 
-GitHub Pages only serves static files. The exported PWA (`frontend/`, `output: "export"`) therefore includes `frontend/lib/localEngine.ts`, which mirrors the keyless backend behaviour in the browser (same demo regimen, schedule editing, strip binding to localStorage, local cue audio, and the same perceptual strip matching). It is used automatically when no backend URL is configured or the backend is unreachable.
+GitHub Pages only serves static files. The exported PWA (`frontend/`, `output: "export"`) therefore includes `frontend/lib/localEngine.ts`, which mirrors the keyless backend behaviour in the browser (same demo regimen, schedule editing, strip binding to localStorage, pre-cached spoken ElevenLabs demo clips, and the same perceptual strip matching). It is used automatically when no backend URL is configured or the backend is unreachable.
 
 When you deploy the FastAPI backend and rebuild the PWA with `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` (see [Deploying](#deploying-github-pages--backend)), the live site talks to the backend; API keys then belong only in `backend/.env` (or your host's environment variables).
 
@@ -100,11 +102,13 @@ On `/patient` and `/patient/verify`, `document.body.innerText.trim()` is **alway
 │   │   ├── rx_parser.py                 # orchestrator + draft persistence
 │   │   ├── safety_rules.py              # deterministic warnings + finalizer
 │   │   ├── voice_scripts.py             # localized scripts + content hashing
-│   │   ├── voice_service.py             # Stage 4: ElevenLabs + cache + cue fallback
+│   │   ├── voice_service.py             # Stage 4: ElevenLabs clone/TTS + cache + spoken fallback
 │   │   └── strip_verifier.py            # closed-loop verification
-│   ├── scripts/generate_demo_assets.py  # photo crops, MP3 cues, flat PWA icons
-│   ├── seed_assets/                     # fixture strips/audio + photos/ (CC0 sources + CREDITS.md)
-│   ├── tests/                           # pytest (44 tests; providers mocked, keyless paths live)
+│   ├── scripts/
+│   │   ├── generate_demo_assets.py      # photo crops, PWA icons, tone cues only when clips missing
+│   │   └── generate_elevenlabs_demo_audio.py  # spoken demo clips (premade ElevenLabs voice)
+│   ├── seed_assets/                     # strips/audio + photos/ (CC0 CREDITS) + audio/CREDITS.md
+│   ├── tests/                           # pytest (49 tests; providers mocked, keyless paths live)
 │   ├── requirements.txt / .env.example / pytest.ini
 └── frontend/
     ├── app/                             # Next.js 14 App Router (static export)
@@ -135,7 +139,7 @@ Base URL: `http://127.0.0.1:8000` locally (interactive docs at `/docs`).
 | `POST` | `/api/rx/parse` | multipart `file`: extract → analyze → finalize, saves a **draft**; returns `{prescription_id, medications, analysis}` |
 | `PATCH` | `/api/medications/{id}` | JSON `{schedule:{morning,noon,night}}`; edits draft schedule only |
 | `POST` | `/api/strips/bind` | multipart `file`, `medication_id`, `ring_color`, `chime_id`; saves strip + binding |
-| `POST` | `/api/voice/clone` | multipart `prescription_id`, `language` (`ta|hi|en`), `use_sample`, optional `sample`; ElevenLabs or labelled local cue |
+| `POST` | `/api/voice/clone` | multipart `prescription_id`, `language` (`ta|hi|en`), `use_sample`, optional `sample`; ElevenLabs clone/stock voice or pre-cached spoken demo clips (`local_cue`) |
 | `POST` | `/api/plan/activate` | JSON `{prescription_id}`; validates strips/schedules, ensures fresh audio, publishes atomically |
 | `GET` | `/api/plan/current` | active published plan + strip/audio URLs + provider metadata |
 | `POST` | `/api/demo/seed-or-reset` | deterministic 1-tap demo reset (3 Indian medicines, strips, audio) |
@@ -165,13 +169,15 @@ ADAPTION_API_KEY=...
 ADAPTION_API_BASE_URL=https://api.adaption.ai/v1   # optional override
 ELEVENLABS_API_KEY=...        # Instant Voice Cloning + eleven_multilingual_v2 TTS
 ELEVENLABS_MODEL_ID=eleven_multilingual_v2
+ELEVENLABS_SAMPLE_VOICE_ID=   # optional premade voice id for the Sample Voice shortcut
 ```
 
 Notes:
 - **Adaption API contract:** because no Adaption credentials/docs were available, the adapter follows a documented-in-code JSON envelope (`POST {base}/models/{model_id}/infer` with `{model, task, output_schema, input}`). The request builder and response unwrapping live in `backend/services/adaption_analyzer.py`; adjust those two functions if your Adaption endpoint differs.
 - Automated tests force keyless mode (`CUEDOSE_KEYLESS=1` in `frontend/playwright.config.ts`, None keys in pytest fixtures) so live keys in `backend/.env` never make E2E non-deterministic or incur API calls. Normal backend runs still load and use `backend/.env` (verified: `{'extractor': True, 'analyzer': True, 'voice': True}`).
-- Gemini / ElevenLabs paths are mock-tested (HTTP payloads, clone-once, cache hits, invalidation, failure fallback). Live calls require real keys.
-- Keyless local fallback audio consists of pre-generated **cue clips**, not cloned speech. The voice provider field is explicit: `local_cue` vs `elevenlabs`.
+- Gemini / ElevenLabs paths are mock-tested (HTTP payloads, clone-once, cache hits, invalidation, failure fallback), and the ElevenLabs path was additionally validated live with the configured key in `backend/.env` (real clone + five ID3 MP3s, provider `elevenlabs`, no fallback). Live clone tests use a temporary voice that is deleted afterwards.
+- Pre-cached fallback audio (`local_cue`) is **real spoken ElevenLabs demo speech** generated with a premade stock voice (`backend/seed_assets/audio/CREDITS.md`), not cloned speech and not tones. Live family-voice cloning requires the FastAPI backend with `ELEVENLABS_API_KEY`.
+- Important deployment note: the static Vercel/Pages sites do not execute the Python backend, so they play the pre-cached spoken ElevenLabs demo clips. To clone a family voice on the live site, host `backend/` and build the PWA with `NEXT_PUBLIC_API_BASE_URL` pointing at it.
 
 ### Launching locally
 
@@ -192,14 +198,20 @@ On `localhost` the frontend automatically calls `http://127.0.0.1:8000`; if that
 
 ### Asset generation
 
-Committed demo assets can be regenerated deterministically (Pillow + `lameenc`):
+Committed demo strips/icons can be regenerated deterministically (Pillow + `lameenc`):
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe scripts\generate_demo_assets.py
 ```
 
-This rewrites `backend/seed_assets/{strips,audio}` plus `frontend/public/demo` and `frontend/public/icons`. No system FFmpeg is needed.
+This rewrites the photo-cropped strips, `frontend/public/demo/strips`, `frontend/public/icons`, and copies existing audio. Existing spoken ElevenLabs clips are preserved by default; tone cues are only generated for missing clips (or pass `--force-cues` to overwrite with tones). No system FFmpeg is needed.
+
+To regenerate the 15 spoken demo clips with ElevenLabs (uses `ELEVENLABS_API_KEY` from `backend/.env`):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\generate_elevenlabs_demo_audio.py
+```
 
 ---
 
@@ -218,7 +230,7 @@ npm run build
 npx playwright test
 ```
 
-- `pytest`: **44 passed** — contracts, pipeline order, partial Adaption fallback, rule edge cases, seed/reset, draft/publish atomicity, strip match/mismatch, real photo strip assets (1080×720, >300 KB, cross-photo similarity <0.75), mock ElevenLabs clone/cache/invalidation/failure, and mocked Gemini/Adaption HTTP payloads.
+- `pytest`: **49 passed** — contracts, pipeline order, partial Adaption fallback, rule edge cases, seed/reset, draft/publish atomicity, strip match/mismatch, real photo strip assets (1080×720, >300 KB, cross-photo similarity <0.75), mock ElevenLabs clone/cache/invalidation/failure, **recorded-sample clone bypassing seeded cue cache**, **Sample Voice using a real ElevenLabs stock voice**, **verification-required clone cleanup/reporting**, and mocked Gemini/Adaption HTTP payloads.
 - Playwright: **17 passed, 1 skipped** (optional visual capture, enabled with `CAPTURE_SCREENSHOTS=1`) — Quick Launch, zero-text across all states, all three real pill-photo strips loading (1080×720) and verifying end-to-end, half-droplet, voice replay, corner-triggered mismatch → retry → match, two-way hamburger mode switch, zero-text menu/install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/icons/service worker, full 3-step setup with schedule toggle + strip binding + Sample Voice + publish, microphone recording with countdown ring + waveform (Chromium fake mic), full browser fallback when backend is unreachable, **Host Grotesk/DM Sans typography + self-hosted font checks**, **bronze-only/no-coral token & compiled-CSS scan**, no-gradient scan, and exported asset completeness.
 - Live smoke: **29 checks passed** on both https://cuedose.vercel.app and https://1rishlatte.github.io/cuedose/ (includes live computed-font check, bronze accent color `rgb(217, 160, 102)`, and 1080×720 real pill-photo load check).
 
@@ -231,7 +243,7 @@ cd frontend
 vercel deploy --prod --yes --project cuedose
 ```
 
-This builds the same static PWA on Vercel's builder with an empty base path, so it runs the keyless browser engine. To point the Vercel site at a hosted backend with real keys, add `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` to the Vercel project's Production environment variables and redeploy. Keys belong on the backend host (or in local `backend/.env` when running the backend locally), never in the frontend project.
+This builds the same static PWA on Vercel's builder with an empty base path, so it runs the keyless browser engine and plays the pre-cached spoken ElevenLabs demo clips. To point the Vercel site at a hosted backend for live family-voice cloning, add `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` to the Vercel project's Production environment variables and redeploy. Keys belong on the backend host (or in local `backend/.env` when running the backend locally), never in the frontend project.
 
 **GitHub Pages:** configured with source `gh-pages` branch (`/`), serving https://1rishlatte.github.io/cuedose/. After frontend changes, publish a new build from `frontend/`:
 

@@ -200,7 +200,7 @@ def test_review_toggle_bind_voice_and_atomic_activate(client: TestClient) -> Non
     vbody = voice.json()
     assert vbody["provider"] == "local_cue"
     assert vbody["language"] == "hi"
-    assert "sample_voice_shortcut" in vbody["fallback_reason"]
+    assert "ELEVENLABS_API_KEY not configured" in vbody["fallback_reason"]
     assert client.get(vbody["audio_urls"]["morning"]).status_code == 200
     assert client.post(
         "/api/voice/clone", data={"prescription_id": pid, "language": "fr", "use_sample": "true"}
@@ -333,6 +333,91 @@ def test_activate_blocks_unresolved_medication(client: TestClient) -> None:
     assert conflict.status_code == 409
     assert conflict.json()["detail"]["code"] == "unresolved_medications"
     assert conflict.json()["detail"]["medication_ids"] == [meds[2]["id"]]
+
+
+def test_recorded_sample_clones_even_when_seeded_cue_cache_exists(client: TestClient, app, settings) -> None:
+    """Regression: demo seed caches local cue clips; uploading a recording must still clone via ElevenLabs."""
+    settings.elevenlabs_api_key = "test-eleven-key"
+    seed = client.post("/api/demo/seed-or-reset")
+    assert seed.status_code == 200
+    assert seed.json()["voice_provider"] == "local_cue"  # seeded cues exist for en/hi/ta
+
+    service = app.state.voice_service
+    calls = {"clone": 0, "tts": 0}
+
+    async def fake_clone(sample_bytes, sample_mime, prescription_id):
+        calls["clone"] += 1
+        assert sample_bytes.startswith(b"RIFF")
+        assert sample_mime == "audio/wav"
+        return "voice_family_real"
+
+    async def fake_tts(voice_id, text):
+        calls["tts"] += 1
+        assert voice_id == "voice_family_real"
+        assert isinstance(text, str) and text
+        return b"ID3" + b"\x00" * 2048 + text.encode("utf-8")[:64]
+
+    service._clone_voice = fake_clone  # type: ignore[method-assign]
+    service._tts = fake_tts  # type: ignore[method-assign]
+
+    response = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": "demo-rx-001", "language": "en"},
+        files={"sample": ("voice.wav", b"RIFF" + b"\x00" * 5000, "audio/wav")},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "elevenlabs"
+    assert body["cached"] is False
+    assert body["fallback_reason"] is None
+    assert calls == {"clone": 1, "tts": 5}
+    audio = client.get(body["audio_urls"]["morning"])
+    assert audio.status_code == 200
+    assert audio.content.startswith(b"ID3")
+
+
+def test_sample_voice_shortcut_uses_elevenlabs_stock_voice_when_key_configured(
+    client: TestClient, app, settings
+) -> None:
+    settings.elevenlabs_api_key = "test-eleven-key"
+    client.post("/api/demo/seed-or-reset")
+    service = app.state.voice_service
+    calls = {"resolve": 0, "tts": 0}
+
+    async def fake_resolve():
+        calls["resolve"] += 1
+        return "stock_voice_1"
+
+    async def fake_tts(voice_id, text):
+        calls["tts"] += 1
+        assert voice_id == "stock_voice_1"
+        assert isinstance(text, str) and text
+        return b"ID3" + b"\x00" * 2048 + text.encode("utf-8")[:64]
+
+    service._resolve_sample_voice = fake_resolve  # type: ignore[method-assign]
+    service._tts = fake_tts  # type: ignore[method-assign]
+
+    first = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": "demo-rx-001", "language": "hi", "use_sample": "true"},
+    )
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["provider"] == "elevenlabs"
+    assert body["cached"] is False
+    assert body["fallback_reason"] is None
+    assert calls == {"resolve": 1, "tts": 5}
+
+    second = client.post(
+        "/api/voice/clone",
+        data={"prescription_id": "demo-rx-001", "language": "hi", "use_sample": "true"},
+    )
+    assert second.status_code == 200
+    body2 = second.json()
+    assert body2["provider"] == "elevenlabs"
+    assert body2["cached"] is True
+    assert body2["audio_key"] == body["audio_key"]
+    assert calls["tts"] == 5  # cached stock-voice clips reused
 
 
 def test_elevenlabs_path_clones_once_caches_and_invalidates_on_edit(client: TestClient, app, settings) -> None:

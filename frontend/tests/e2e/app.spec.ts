@@ -402,8 +402,8 @@ test.describe("Caregiver setup flow", () => {
     await expect(page.getByTestId("language-hi")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("use-sample-voice-button").click();
     await page.waitForSelector('[data-testid="voice-result"][data-provider="local_cue"]');
-    await expect(page.getByTestId("voice-result")).toContainText("Local cue audio ready");
-    await expect(page.getByTestId("voice-result")).toContainText("Fallback cue");
+    await expect(page.getByTestId("voice-result")).toContainText("Pre-cached voice ready");
+    await expect(page.getByTestId("voice-result")).toContainText("Pre-cached");
     await page.getByTestId("voice-preview-button").click();
 
     // ---- Launch: publishes draft atomically and enters zero-text mode

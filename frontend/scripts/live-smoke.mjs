@@ -286,7 +286,7 @@ try {
   await page.locator('[data-testid="language-hi"]').click();
   await page.locator('[data-testid="use-sample-voice-button"]').click();
   await page.waitForSelector('[data-testid="voice-result"][data-provider="local_cue"]');
-  assert((await page.locator('[data-testid="voice-result"]').innerText()).includes("Local cue audio ready"), "voice fallback card missing");
+  assert((await page.locator('[data-testid="voice-result"]').innerText()).includes("Pre-cached voice ready"), "voice fallback card missing");
   pass("voice step uses explicit local cue fallback (no ElevenLabs key)");
   await shot("live-13-setup-voice");
 

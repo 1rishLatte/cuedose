@@ -42,6 +42,7 @@ class Settings:
 
     elevenlabs_api_key: str | None = None
     elevenlabs_model_id: str = "eleven_multilingual_v2"
+    elevenlabs_sample_voice_id: str | None = None
     elevenlabs_base_url: str = "https://api.elevenlabs.io/v1"
     elevenlabs_timeout_s: float = 45.0
 
@@ -77,6 +78,7 @@ class Settings:
             elevenlabs_api_key=None if force_keyless else _clean(os.getenv("ELEVENLABS_API_KEY")),
             elevenlabs_model_id=_clean(os.getenv("ELEVENLABS_MODEL_ID"))
             or "eleven_multilingual_v2",
+            elevenlabs_sample_voice_id=_clean(os.getenv("ELEVENLABS_SAMPLE_VOICE_ID")),
             elevenlabs_base_url=_clean(os.getenv("ELEVENLABS_BASE_URL"))
             or "https://api.elevenlabs.io/v1",
             elevenlabs_timeout_s=float(os.getenv("ELEVENLABS_TIMEOUT_S", "45")),
