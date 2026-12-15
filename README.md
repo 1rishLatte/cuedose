@@ -2,12 +2,16 @@
 
 **Right medicine. Right time. Shown, spoken, verified.**
 
+## ▶ Live app: [https://cuedose.vercel.app](https://cuedose.vercel.app)
+
+> **Built for phones.** CueDose is designed to run on two smartphones: the caregiver opens the live link on their phone to scan, set up and hand off the plan, and the patient opens it on their own phone via the QR hand-off. Use a mobile browser (Chrome on Android or Safari on iOS) — the patient experience is a zero-text, touch-and-voice interface with camera verification.
+
 [![Live PWA](https://img.shields.io/badge/live-cuedose.vercel.app-C98B55?style=flat-square)](https://cuedose.vercel.app)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-1rishlatte.github.io%2Fcuedose-18181A?style=flat-square&logo=github)](https://1rishlatte.github.io/cuedose/)
 [![API](https://img.shields.io/badge/API-cuedose--api.vercel.app-22C55E?style=flat-square)](https://cuedose-api.vercel.app/api/health)
-[![Tests](https://img.shields.io/badge/backend%20tests-61%20passed-22C55E?style=flat-square)](#verification)
+[![Tests](https://img.shields.io/badge/backend%20tests-61%20passed-22C55E?style=flat-square)](#testing)
 
-CueDose is a mobile-first, zero-text PWA with a FastAPI backend for patients who cannot read prescriptions. A caregiver scans a prescription photo, CueDose transcribes and decodes the dosage shorthand (`OD`, `BD`, `TDS`, `HS`, `AC`, `PC`, `1-0-1`, `1/2-0-1/2`), the caregiver binds each physical strip to a colour ring + chime and records a family voice, and then **hands the plan to the patient's phone via QR code**. The patient sees only icons, strip photos, dose droplets, spoken instructions and camera verification — no words or numbers on screen.
+CueDose is a phone-first, zero-text PWA with a FastAPI backend for patients who cannot read prescriptions. A caregiver scans a prescription photo on their phone, CueDose transcribes and decodes the dosage shorthand (`OD`, `BD`, `TDS`, `HS`, `AC`, `PC`, `1-0-1`, `1/2-0-1/2`), the caregiver binds each physical strip to a colour ring + chime and records a family voice, and then **hands the plan to the patient's phone via QR code**. The patient sees only icons, strip photos, dose droplets, spoken instructions and camera verification — no words or numbers on screen.
 
 Everything works **without any API keys** through explicit, labelled fallbacks. Adding provider keys switches on Gemini vision, optional Adaption analysis and ElevenLabs voice cloning without code changes.
 
