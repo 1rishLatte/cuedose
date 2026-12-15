@@ -10,6 +10,10 @@ const FRONTEND = path.resolve(__dirname, "..");
 const ROOT = path.resolve(FRONTEND, "..");
 const BASE = (process.argv[2] || process.env.LIVE_URL || "https://1rishlatte.github.io/cuedose/").replace(/\/?$/, "/");
 const BASE_PATH = new URL(BASE).pathname.replace(/\/$/, "");
+const PREFIX = BASE_PATH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const PATIENT_URL = new RegExp(`${PREFIX}/patient/?$`);
+const VERIFY_URL = new RegExp(`${PREFIX}/patient/verify/\\?med=med-glycomet-gp1&slot=night`);
+const NIGHT_RETURN_URL = new RegExp(`${PREFIX}/patient/\\?slot=night$`);
 const SHOTS = path.join(FRONTEND, "test-results", "live");
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -36,11 +40,38 @@ async function shot(name) {
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
+/** Fetch a same-origin URL inside the browser (uses Chromium's network path + SW). */
+async function pageFetch(url) {
+  return await page.evaluate(async (target) => {
+    try {
+      const response = await fetch(target);
+      const type = response.headers.get("content-type") || "";
+      let json = null;
+      if (type.includes("json")) {
+        try {
+          json = await response.json();
+        } catch {
+          json = null;
+        }
+      }
+      return { ok: response.ok, status: response.status, type, json };
+    } catch (error) {
+      return { ok: false, status: 0, type: "", json: null, error: String(error) };
+    }
+  }, url);
+}
 
+// Optional local network workaround: LIVE_SMOKE_RESOLVE="host:ip" pins one hostname
+// (e.g. a Vercel edge IP that this machine's Chromium cannot reach) for the test only.
+const launchArgs = ["--autoplay-policy=no-user-gesture-required"];
+if (process.env.LIVE_SMOKE_RESOLVE) {
+  const [host, ip] = process.env.LIVE_SMOKE_RESOLVE.split(":");
+  if (host && ip) launchArgs.push(`--host-resolver-rules=MAP ${host} ${ip}`);
+}
 const browser = await chromium.launch({
   channel: "chromium",
   headless: true,
-  args: ["--autoplay-policy=no-user-gesture-required"],
+  args: launchArgs,
 });
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
@@ -97,14 +128,15 @@ try {
   pass("manifest link + theme color", layout.manifestHref);
 
   // Manifest + icons + service worker on the live Pages path
-  const manifestRes = await context.request.get(new URL("manifest.webmanifest", BASE).href);
-  assert(manifestRes.ok(), `manifest fetch failed: ${manifestRes.status()}`);
-  const manifest = await manifestRes.json();
+  const manifestUrl = new URL("manifest.webmanifest", BASE).href;
+  const manifestRes = await pageFetch(manifestUrl);
+  assert(manifestRes.ok && manifestRes.json, `manifest fetch failed: ${manifestRes.status} ${manifestRes.error || ""}`);
+  const manifest = manifestRes.json;
   assert(manifest.short_name === "CueDose" && manifest.display === "standalone", "manifest fields invalid");
   for (const icon of manifest.icons) {
     const iconUrl = new URL(icon.src, new URL("manifest.webmanifest", BASE)).href;
-    const iconRes = await context.request.get(iconUrl);
-    assert(iconRes.ok() && (iconRes.headers()["content-type"] || "").includes("image/png"), `icon missing: ${iconUrl}`);
+    const iconRes = await pageFetch(iconUrl);
+    assert(iconRes.ok && iconRes.type.includes("image/png"), `icon missing: ${iconUrl} (${iconRes.status} ${iconRes.type})`);
   }
   pass("manifest + 3 PWA icons served", manifest.icons.map((i) => i.sizes).join(", "));
   const swReady = await page.evaluate(async () => {
@@ -128,7 +160,7 @@ try {
 
   // ------------------------------------------------------------- quick launch
   await page.locator('[data-testid="quick-launch-button"]').click();
-  await page.waitForURL(/\/cuedose\/patient\/?$/, { timeout: 12000 });
+  await page.waitForURL(PATIENT_URL, { timeout: 12000 });
   await page.waitForSelector('[data-testid="dose-card"]');
   await zeroText("patient after Quick Launch");
   await shot("live-03-patient-default");
@@ -164,7 +196,7 @@ try {
 
   // ------------------------------------------------------------- verify flow
   await page.locator('[data-testid="open-camera-button"]').click();
-  await page.waitForURL(/\/cuedose\/patient\/verify\/\?med=med-glycomet-gp1&slot=night/);
+  await page.waitForURL(VERIFY_URL);
   await page.waitForSelector('[data-testid="verify-screen"][data-phase="ready"]', { timeout: 12000 });
   await zeroText("verify ready");
   await shot("live-07-verify-ready");
@@ -182,7 +214,7 @@ try {
   await zeroText("match overlay + falling droplets");
   await page.waitForTimeout(1100);
   await shot("live-09-match");
-  await page.waitForURL(/\/cuedose\/patient\/\?slot=night$/, { timeout: 9000 });
+  await page.waitForURL(NIGHT_RETURN_URL, { timeout: 9000 });
   await page.waitForSelector('[data-testid="dose-card"]');
   await zeroText("patient after match returns to night slot");
   assert((await page.locator('[data-testid="dose-card"]').getAttribute("data-med-id")) === "med-glycomet-gp1", "returned to wrong medicine");
@@ -221,7 +253,7 @@ try {
   await shot("live-13-setup-voice");
 
   await page.locator('[data-testid="launch-patient-button"]').click();
-  await page.waitForURL(/\/cuedose\/patient\/?$/, { timeout: 20000 });
+  await page.waitForURL(PATIENT_URL, { timeout: 20000 });
   await page.waitForSelector('[data-testid="patient-screen"]');
   await zeroText("patient after static setup publish");
 
@@ -235,10 +267,10 @@ try {
   assert(stored?.published?.language === "hi", "published language not hi");
   assert(stored?.published?.voice_provider === "local_cue", "published voice provider not local_cue");
   assert(stored?.draft === null, "draft should be cleared after publish");
-  const audioRes = await context.request.get(new URL("demo/audio/hi/morning.mp3", BASE).href);
+  const audioRes = await pageFetch(new URL("demo/audio/hi/morning.mp3", BASE).href);
   assert(
-    audioRes.ok() && (audioRes.headers()["content-type"] || "").startsWith("audio/"),
-    `Hindi morning MP3 failed to load (status ${audioRes.status()}, type ${audioRes.headers()["content-type"]})`,
+    audioRes.ok && audioRes.type.startsWith("audio/"),
+    `Hindi morning MP3 failed to load (status ${audioRes.status}, type ${audioRes.type})`,
   );
   pass("published plan persists in localStorage with Hindi audio", stored.published.prescription_id);
 

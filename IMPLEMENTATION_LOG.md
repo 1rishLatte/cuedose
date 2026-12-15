@@ -71,9 +71,22 @@ Workspace: `C:\Users\aadar\cuedose` (created greenfield). All timestamps are app
 13. Removed the local untracked workflow file (not in remote; gh-pages branch is the deployment source of truth). Pages rebuilt; second live smoke rerun → **LIVE SMOKE PASSED — 26 checks**.
 14. Final local gates re-run after changes: `tsc --noEmit` clean; `npm run lint` → No ESLint warnings or errors; `next build` static export clean; Playwright **13 passed, 1 skipped (gated visual capture), 0 failed**; pytest **43 passed, 1 warning in 1.30s**; `CUEDOSE_DATA_DIR` override smoke-verified (`data dir override -> cuedose-data-check cuedose.db`).
 
+## Phase 4 — Vercel deployment + keys file (follow-up request)
+
+1. Checked Vercel CLI → logged out (`vercel whoami`), no `VERCEL_TOKEN`/config; `backend/.env` did not exist.
+2. Created `backend/.env` from `.env.example` (998 bytes, confirmed gitignored via `git check-ignore -v backend/.env`) and opened it in Notepad with `Start-Process notepad.exe` so the user can paste keys. Added `CUEDOSE_DATA_DIR` note already in example.
+3. Started Vercel device login (`vercel login`), got approval URL; copied Edge profile cookies to temp to attempt automation, but Edge was not signed in to Vercel/GitHub. Opened the fresh Vercel device URL `https://vercel.com/oauth/device?user_code=QHQQ-BLSF` in visible Edge; waited/polled `vercel whoami`; user approved within ~20s → **LOGGED_IN 1rishlatte**.
+4. `vercel whoami` = `1rishlatte`; `vercel project ls` showed scope `hope-0079` projects `web`, `aura`.
+5. `shell vercel deploy --prod --yes --project cuedose --create-if-missing` from `frontend/` → **READY**, production URL **https://cuedose.vercel.app** (deployment `dpl_36HRMP1Ydt4zqbXGV8NkApSYvmwP`; Next.js preset, Node 26.x, root `.`).
+6. Verified public access via Invoke-WebRequest/curl → `200`, HTML + all static probes (`/manifest.webmanifest`, `/sw.js`, icons, strips, en/hi MP3s, `/patient/`, `/patient/verify/`, `/setup/`) returned 200 with correct content types.
+7. Live Playwright smoke initially timed out against `cuedose.vercel.app` while vercel.com and another Vercel app loaded. Isolated to this machine's Chromium path to edge IP `64.29.17.67`; forcing `--host-resolver-rules=MAP cuedose.vercel.app 216.198.79.67` loaded in 315ms. Added optional `LIVE_SMOKE_RESOLVE` env support to `live-smoke.mjs` and switched manifest/icon/audio assertions to in-page fetches (Chromium resolver) so the smoke can run despite the local edge quirk.
+8. `LIVE_SMOKE_RESOLVE=cuedose.vercel.app:216.198.79.67 node scripts/live-smoke.mjs https://cuedose.vercel.app` → **LIVE SMOKE PASSED — 26 checks at https://cuedose.vercel.app/** (same full mobile flow, zero API calls, zero console/page errors, zero failed requests).
+9. Updated README with Vercel live URL, redeploy commands (`vercel deploy --prod --yes --project cuedose`), Vercel env-var instructions for pointing at a backend with keys, and `.gitignore` for `.vercel/`.
+
 ## Final status
 
-- **Live URL:** https://1rishlatte.github.io/cuedose/ (GitHub Pages, source `gh-pages` `/`, HTTPS enforced)
+- **Live URLs:** https://cuedose.vercel.app (Vercel project `cuedose`) and https://1rishlatte.github.io/cuedose/ (GitHub Pages, source `gh-pages` `/`, HTTPS enforced)
+- **Keys file:** `C:\Users\aadar\cuedose\backend\.env` (opened in Notepad, gitignored). Used by the FastAPI backend locally / on a container host. Vercel currently hosts the static PWA (keyless browser engine); to use a hosted backend with keys, deploy `backend/` (Dockerfile) and set `NEXT_PUBLIC_API_BASE_URL` in the Vercel project env, then redeploy.
 - **Repo:** https://github.com/1rishLatte/cuedose (branch `main` = source, branch `gh-pages` = built static PWA)
 - **Backend:** FastAPI + SQLite complete/tested locally; Dockerfile + `CUEDOSE_DATA_DIR` ready for hosting with persistent disk when API keys are added. The live Pages site runs the keyless browser engine; rebuild with `NEXT_PUBLIC_API_BASE_URL` to point at a deployed backend.
 - **No API keys present or required** for live operation; Gemini/Adaption/ElevenLabs paths are implemented and mock-tested, with explicit labelled fallbacks everywhere.

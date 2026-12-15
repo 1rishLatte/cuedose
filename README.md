@@ -6,8 +6,10 @@ CueDose is a mobile-first PWA + FastAPI backend for patients who cannot read pre
 
 It works immediately **without any API keys** using explicit, labelled fallbacks; adding provider keys later switches on Gemini, Adaption and ElevenLabs without code changes.
 
+- **Live site (Vercel):** https://cuedose.vercel.app
 - **Live site (GitHub Pages):** https://1rishlatte.github.io/cuedose/
 - **Repository:** https://github.com/1rishLatte/cuedose
+- **Backend keys file (local, gitignored):** `backend/.env` (copied from `backend/.env.example`; open in Notepad / any editor)
 
 ---
 
@@ -216,7 +218,16 @@ npx playwright test
 
 ### Deploying (GitHub Pages + backend)
 
-**Frontend (live now):** GitHub Pages is configured with source `gh-pages` branch (`/`), serving https://1rishlatte.github.io/cuedose/. After frontend changes, publish a new build from `frontend/`:
+**Vercel (live now):** https://cuedose.vercel.app — project `cuedose` (scope `hope-0079`, framework preset Next.js, CLI deploy from `frontend/`). After frontend changes:
+
+```powershell
+cd frontend
+vercel deploy --prod --yes --project cuedose
+```
+
+This builds the same static PWA on Vercel's builder with an empty base path, so it runs the keyless browser engine. To point the Vercel site at a hosted backend with real keys, add `NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com` to the Vercel project's Production environment variables and redeploy. Keys belong on the backend host (or in local `backend/.env` when running the backend locally), never in the frontend project.
+
+**GitHub Pages:** configured with source `gh-pages` branch (`/`), serving https://1rishlatte.github.io/cuedose/. After frontend changes, publish a new build from `frontend/`:
 
 ```powershell
 node scripts/deploy-pages.mjs
@@ -239,7 +250,9 @@ cd frontend
 node scripts/live-smoke.mjs          # defaults to https://1rishlatte.github.io/cuedose/
 ```
 
-The live smoke exercises the deployed Pages site in mobile Chromium: manifest/icons/service worker, landing, Quick Launch, all three slots (including the 0.5 half-droplet), voice replay, zero-text menu, camera verify with mismatch → retry → match, full 3-step static setup, localStorage publish, and asserts zero backend/API calls, zero page errors, zero console errors and zero failed requests. Screenshots are written to `frontend/test-results/live/`.
+The live smoke exercises a deployed site in mobile Chromium (defaults to GitHub Pages; pass `https://cuedose.vercel.app` to test Vercel): manifest/icons/service worker, landing, Quick Launch, all three slots (including the 0.5 half-droplet), voice replay, zero-text menu, camera verify with mismatch → retry → match, full 3-step static setup, localStorage publish, and asserts zero backend/API calls, zero page errors, zero console errors and zero failed requests. Screenshots are written to `frontend/test-results/live/`.
+
+If a local network blocks Chromium from one Vercel edge IP, set `LIVE_SMOKE_RESOLVE="cuedose.vercel.app:216.198.79.67"` (any reachable Vercel edge IP for that hostname) for the smoke run only; normal browsers and `curl` are unaffected.
 
 ---
 
