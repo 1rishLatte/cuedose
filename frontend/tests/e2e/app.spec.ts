@@ -343,6 +343,50 @@ test.describe("Zero-text patient experience", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Right medicine.");
     expect((await page.evaluate(() => document.body.innerText.trim())).length).toBeGreaterThan(20);
   });
+
+  test("patient controls never overlap on short phones and the screen fits without scroll", async ({
+    page,
+    request,
+  }) => {
+    await seedBackend(request);
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 360, height: 640 },
+      { width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await openPatientSlot(page, "morning");
+      const layout = await page.evaluate(() => {
+        const rect = (testId: string) => {
+          const el = document.querySelector(`[data-testid="${testId}"]`);
+          return el ? el.getBoundingClientRect() : null;
+        };
+        const overlaps = (a: DOMRect | null, b: DOMRect | null) =>
+          Boolean(
+            a &&
+              b &&
+              Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
+              Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top),
+          );
+        const pairs: [string, string][] = [
+          ["app-menu-button", "diurnal-selector"],
+          ["voice-replay-button", "open-camera-button"],
+          ["dose-card", "voice-replay-button"],
+        ];
+        return {
+          overlaps: pairs
+            .filter(([a, b]) => overlaps(rect(a), rect(b)))
+            .map(([a, b]) => `${a} overlaps ${b}`),
+          scrollOverflow: document.documentElement.scrollHeight - window.innerHeight,
+          horizontalOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(layout.overlaps, `${viewport.width}x${viewport.height}`).toEqual([]);
+      expect(layout.scrollOverflow, `${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(1);
+      expect(layout.horizontalOverflow, `${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(1);
+      await expectZeroText(page);
+    }
+  });
 });
 
 test.describe("PWA install + manifest", () => {

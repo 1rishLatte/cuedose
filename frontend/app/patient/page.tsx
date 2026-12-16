@@ -156,61 +156,69 @@ function PatientDoseScreen() {
 
   return (
     <main
-      className="relative flex min-h-[100dvh] flex-col overflow-hidden bg-ink text-cream"
+      className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-ink text-cream"
       data-testid="patient-screen"
       data-slot={slot}
     >
       <AppMenu variant="zero" placement="floating" />
 
-      <header className="flex justify-center px-4 pt-[max(1.9rem,calc(env(safe-area-inset-top)+0.9rem))]">
+      <header className="grid shrink-0 grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] items-center px-4 pt-[max(1.9rem,calc(env(safe-area-inset-top)+0.9rem))] [@media(max-height:700px)]:pt-[max(0.95rem,env(safe-area-inset-top))]">
+        <span aria-hidden="true" />
         <DiurnalSelector
           value={slot}
           onChange={(next) => {
             setSlot(next);
           }}
         />
+        <span aria-hidden="true" />
       </header>
 
-      <section className="flex flex-1 flex-col px-4 pb-[calc(9.5rem+env(safe-area-inset-bottom))] pt-5">
+      <section className="flex min-h-0 flex-1 flex-col px-4 pb-[calc(9.5rem+env(safe-area-inset-bottom))] pt-5 [@media(max-height:700px)]:pb-[calc(8.25rem+env(safe-area-inset-bottom))] [@media(max-height:700px)]:pt-3">
         {focused ? (
             <motion.div
               key={`${slot}-${focused.id}`}
+              className="flex min-h-0 flex-col"
               initial={{ opacity: 0.55, y: 12, scale: 0.99 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: "spring", damping: 26, stiffness: 290 }}
             >
               <article
-                className="rounded-[34px] bg-cream p-4 text-ink shadow-card"
+                className="flex min-h-0 flex-col rounded-[34px] bg-cream p-4 text-ink shadow-card [@media(max-height:700px)]:p-3"
                 data-testid="dose-card"
                 data-med-id={focused.id}
                 data-count={focused.schedule[slot]}
               >
+                {/* The ring keeps its 3:2 shape when there is room and shrinks cleanly on short phones. */}
                 <StripRing
+                  fluid
                   src={focused.strip_url}
                   ringColor={focused.ring_color}
-                  className="rounded-[28px] p-2"
+                  className="aspect-[3/2] min-h-0 shrink overflow-hidden rounded-[28px] p-2 [@media(max-height:700px)]:p-1.5"
                 />
 
-                <div className="mt-4 flex items-center justify-between gap-2 px-1 pb-1">
+                <div className="mt-4 flex shrink-0 items-center justify-between gap-2 px-1 pb-1 [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:h-[54px] [@media(max-height:700px)]:pb-0.5">
                   <span
                     role="img"
                     aria-label={MEAL_LABELS[focused.meal_timing]}
-                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink text-cream"
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink text-cream [@media(max-height:700px)]:h-11 [@media(max-height:700px)]:w-11"
                   >
                     <MealIcon size={21} strokeWidth={2.3} aria-hidden="true" />
                   </span>
 
-                  <div className="flex flex-1 items-center justify-center" data-testid="dose-droplet-zone">
+                  <div
+                    className="flex flex-1 origin-center items-center justify-center [@media(max-height:700px)]:scale-[0.78]"
+                    data-testid="dose-droplet-zone"
+                  >
                     <DoseDroplets count={focused.schedule[slot]} size={64} />
                   </div>
 
-                  <span className="h-12 w-12 shrink-0" aria-hidden="true" />
+                  <span className="h-12 w-12 shrink-0 [@media(max-height:700px)]:h-11 [@media(max-height:700px)]:w-11" aria-hidden="true" />
                 </div>
               </article>
 
               {slotMeds.length > 1 ? (
                 <div
-                  className="mt-4 flex items-center justify-center gap-3"
+                  className="mt-4 flex shrink-0 items-center justify-center gap-3 [@media(max-height:700px)]:mt-2"
                   role="tablist"
                   aria-label="Medicines for this time"
                 >
@@ -230,7 +238,7 @@ function PatientDoseScreen() {
                           setFocusIndex(index);
                         }}
                         className={[
-                          "h-16 w-16 overflow-hidden rounded-[14px] p-[3px] transition active:scale-95",
+                          "h-16 w-16 overflow-hidden rounded-[14px] p-[3px] transition active:scale-95 [@media(max-height:700px)]:h-14 [@media(max-height:700px)]:w-14",
                           selected ? "opacity-100" : "opacity-40",
                         ].join(" ")}
                         style={{ backgroundColor: med.ring_color || "#F3E7CC" }}
@@ -254,12 +262,13 @@ function PatientDoseScreen() {
           ) : (
             <motion.div
               key={`empty-${slot}`}
+              className="flex min-h-0 flex-col"
               initial={{ opacity: 0.55, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ type: "spring", damping: 26, stiffness: 280 }}
             >
               <article
-                className="flex min-h-[334px] flex-col items-center justify-center gap-5 rounded-[34px] border border-cream/10 bg-surface p-8"
+                className="flex min-h-[clamp(9rem,calc(100dvh-23.5rem),334px)] flex-col items-center justify-center gap-5 rounded-[34px] border border-cream/10 bg-surface p-8 [@media(max-height:700px)]:min-h-[clamp(8rem,calc(100dvh-19.5rem),334px)] [@media(max-height:700px)]:p-5"
                 data-testid="empty-slot-card"
               >
                 <span className="relative flex h-24 w-24 items-center justify-center rounded-full bg-cream text-ink">
@@ -277,7 +286,7 @@ function PatientDoseScreen() {
             </motion.div>
           )}
 
-        <div className="flex flex-1 flex-col items-center justify-end pt-6">
+        <div className="flex flex-1 flex-col items-center justify-end pt-6 [@media(max-height:700px)]:pt-3">
           <button
             type="button"
             onClick={handleReplay}
@@ -285,7 +294,7 @@ function PatientDoseScreen() {
             aria-label={playing ? "Stop voice instructions" : "Play medicine voice instructions"}
             aria-pressed={playing}
             className={[
-              "relative flex h-[78px] w-[78px] items-center justify-center rounded-full border bg-surface text-cream transition active:scale-95",
+              "relative flex h-[78px] w-[78px] items-center justify-center rounded-full border bg-surface text-cream transition active:scale-95 [@media(max-height:700px)]:h-[68px] [@media(max-height:700px)]:w-[68px]",
               playing ? "border-bronze" : "border-cream/15",
             ].join(" ")}
           >
@@ -301,14 +310,14 @@ function PatientDoseScreen() {
         </div>
       </section>
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-md justify-center pb-[max(1.35rem,env(safe-area-inset-bottom))]">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-md justify-center pb-[max(1.35rem,env(safe-area-inset-bottom))] [@media(max-height:700px)]:pb-[max(0.9rem,env(safe-area-inset-bottom))]">
         <button
           type="button"
           onClick={openCamera}
           disabled={!focused}
           data-testid="open-camera-button"
           aria-label="Verify medicine strip with camera"
-          className="pointer-events-auto relative flex h-[96px] w-[96px] items-center justify-center rounded-full border-[5px] border-surface bg-cream text-ink shadow-[0_12px_30px_rgba(0,0,0,0.55)] transition active:scale-95 disabled:opacity-35"
+          className="pointer-events-auto relative flex h-[96px] w-[96px] items-center justify-center rounded-full border-[5px] border-surface bg-cream text-ink shadow-[0_12px_30px_rgba(0,0,0,0.55)] transition active:scale-95 disabled:opacity-35 [@media(max-height:700px)]:h-[84px] [@media(max-height:700px)]:w-[84px]"
         >
           <span
             aria-hidden="true"

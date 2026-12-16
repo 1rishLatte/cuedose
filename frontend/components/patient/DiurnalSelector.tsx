@@ -29,7 +29,7 @@ export function DiurnalSelector({ value, onChange }: DiurnalSelectorProps) {
       role="tablist"
       aria-label="Time of day"
       data-testid="diurnal-selector"
-      className="flex items-center gap-1 rounded-full border border-cream/10 bg-surface p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.35)]"
+      className="flex shrink-0 items-center gap-1 justify-self-center rounded-full border border-cream/10 bg-surface p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.35)]"
     >
       {SLOT_KEYS.map((slot) => {
         const Icon = ICONS[slot];
@@ -47,7 +47,8 @@ export function DiurnalSelector({ value, onChange }: DiurnalSelectorProps) {
               onChange(slot);
             }}
             className={[
-              "flex h-14 w-14 items-center justify-center rounded-full transition-colors duration-200 active:scale-95",
+              // Shrink the selector on very narrow phones so it never touches the floating menu.
+              "flex h-14 w-14 items-center justify-center rounded-full transition-colors duration-200 active:scale-95 max-[359px]:h-12 max-[359px]:w-12 max-[319px]:h-9 max-[319px]:w-9",
               selected ? "bg-cream text-bronze-deep" : "bg-transparent text-cream/40",
             ].join(" ")}
           >

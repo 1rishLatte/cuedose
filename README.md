@@ -379,8 +379,8 @@ npm run build
 npx playwright test
 ```
 
-- Latest verified: `tsc` clean, lint clean, production build clean, **Playwright 19 passed, 1 skipped** (optional visual capture enabled with `CAPTURE_SCREENSHOTS=1`).
-- The E2E suite covers Quick Launch, zero-text across every patient state, all three real strip photos loading/verifying, half-droplet, voice replay, mismatch → retry → match, hamburger text/zero-text switch, install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/service worker, full setup with schedule toggle + strip binding + sample voice + publish, **landing and setup QR hand-off into a second browser context**, **invalid hand-off zero-text retry**, backend-unreachable browser fallback, self-hosted fonts, bronze-only colour scan, no-gradient scan, and export asset completeness.
+- Latest verified: `tsc` clean, lint clean, production build clean, **Playwright 20 passed, 1 skipped** (optional visual capture enabled with `CAPTURE_SCREENSHOTS=1`).
+- The E2E suite covers Quick Launch, zero-text across every patient state, **no-overlap/no-scroll patient layout on short phones (320×568, 360×640, 375×667)**, all three real strip photos loading/verifying, half-droplet, voice replay, mismatch → retry → match, hamburger text/zero-text switch, install guide, Android `beforeinstallprompt`, iOS guide, PWA manifest/service worker, full setup with schedule toggle + strip binding + sample voice + publish, **landing and setup QR hand-off into a second browser context**, **invalid hand-off zero-text retry**, backend-unreachable browser fallback, self-hosted fonts, bronze-only colour scan, no-gradient scan, and export asset completeness.
 - Playwright needs full Chromium (`channel: "chromium"`) for the fake microphone; install with `npx playwright install chromium`.
 
 ### Live smoke test
